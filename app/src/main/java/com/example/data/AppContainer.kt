@@ -55,6 +55,9 @@ object AppContainer {
     val goalRepository: GoalRepository
         get() = _goalRepository ?: throw IllegalStateException("AppContainer is not initialized yet. Call AppContainer.initialize(context)")
 
+    val database: LifeManagerDatabase
+        get() = _database ?: throw IllegalStateException("AppContainer is not initialized yet. Call AppContainer.initialize(context)")
+
     val timerSessionDao: TimerSessionDao
         get() = _timerSessionDao ?: throw IllegalStateException("AppContainer is not initialized yet. Call AppContainer.initialize(context)")
 
