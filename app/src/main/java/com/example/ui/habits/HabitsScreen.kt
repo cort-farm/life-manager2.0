@@ -79,6 +79,7 @@ fun HabitsScreen(
     var showAddSheet by remember { mutableStateOf(false) }
     var editingHabit by remember { mutableStateOf<Habit?>(null) }
     var showAllHabits by remember { mutableStateOf(false) }
+    var habitPendingDelete by remember { mutableStateOf<Habit?>(null) }
     var showAllPeriods by remember { mutableStateOf(false) }
     var localHour by remember { mutableStateOf(Calendar.getInstance().apply { timeInMillis = nowMillis() }.get(Calendar.HOUR_OF_DAY)) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -418,7 +419,7 @@ fun HabitsScreen(
                             onResolveMissed = { habitId, dateTimestamp, completed ->
                                 viewModel.resolveMissedOccurrence(habitId, dateTimestamp, completed)
                             },
-                            onDelete = { viewModel.deleteHabit(habit.id) },
+                            onDelete = { habitPendingDelete = habit },
                             onEdit = { editingHabit = habit },
                             dragHandleModifier = dragHandleModifier,
                             modifier = if (isDragging) {
@@ -438,6 +439,19 @@ fun HabitsScreen(
                     }
                 }
             }
+        }
+
+        // Deleting a habit wipes its history, so ask first.
+        habitPendingDelete?.let { pending ->
+            DeleteHabitConfirmationDialog(
+                habit = pending,
+                isArabic = isArabic,
+                onConfirm = {
+                    viewModel.deleteHabit(pending.id)
+                    habitPendingDelete = null
+                },
+                onDismiss = { habitPendingDelete = null }
+            )
         }
 
         // Add Habit Bottom Sheet

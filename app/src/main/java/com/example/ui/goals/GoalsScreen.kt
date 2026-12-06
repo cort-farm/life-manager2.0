@@ -83,8 +83,10 @@ fun GoalsScreen(
                             // A week that just opened and has no goals yet goes straight to goal picking
                             week.status == WeekStatus.ACTIVE && !week.hasTasks ->
                                 viewModel.navigate(GoalsRoute.AddTasks(plan.id, week.number))
-                            // Later weeks stay locked until the previous one ends
-                            week.status == WeekStatus.LOCKED && !week.hasTasks -> Unit
+                            // An empty week can still be opened and filled, even before it starts:
+                            // ticking inside it stays limited to the current week.
+                            week.status == WeekStatus.LOCKED && !week.hasTasks ->
+                                viewModel.navigate(GoalsRoute.Week(plan.id, week.number))
                             else -> viewModel.navigate(GoalsRoute.Week(plan.id, week.number))
                         }
                     },
@@ -101,6 +103,7 @@ fun GoalsScreen(
                         isArabic = isArabic,
                         onBack = { viewModel.back() },
                         onToggle = { taskId, offset -> viewModel.toggleCheck(taskId, offset) },
+                        onEditTask = { taskId, title, days -> viewModel.updateTask(taskId, title, days) },
                         onDeleteTask = { taskId -> viewModel.deleteTask(taskId) },
                         onAddTasks = { viewModel.navigate(GoalsRoute.AddTasks(plan.id, week.number)) }
                     )

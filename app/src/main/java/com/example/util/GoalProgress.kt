@@ -22,6 +22,17 @@ object GoalProgress {
         return DateTimeUtils.getStartOfDay(cal.timeInMillis)
     }
 
+    /**
+     * Whether goals can still be added to, or removed from, a week.
+     *
+     * A week used to lock for good as soon as its dates passed, so a week that ended empty
+     * could never be filled and a week planned ahead could never be corrected. Now the only
+     * thing that locks a week is real progress in it: once any day has been ticked the week is
+     * history and stays as it was.
+     */
+    fun canEditWeek(status: WeekStatus, hasProgress: Boolean): Boolean =
+        status == WeekStatus.ACTIVE || !hasProgress
+
     fun statusOf(planStart: Long, weekNumber: Int, today: Long): WeekStatus {
         val start = weekStart(planStart, weekNumber)
         val nextStart = weekStart(planStart, weekNumber + 1)

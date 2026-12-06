@@ -15,3 +15,6 @@
 .cxx
 local.properties
 .env
+
+# Release keys are never committed. The debug key is the standard Android one and stays tracked.
+*.jks

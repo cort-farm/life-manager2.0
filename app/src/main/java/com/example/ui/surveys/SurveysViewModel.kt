@@ -8,6 +8,7 @@ import com.example.model.Survey
 import com.example.model.SurveyFrequency
 import com.example.model.SurveyQuestion
 import com.example.model.SurveyResponse
+import com.example.util.SurveySchedule
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +24,9 @@ data class SurveysUiState(
     val currentSurvey: Survey? = null,
     val currentResponses: List<SurveyResponse> = emptyList(),
     val isCreatingSurvey: Boolean = false,
-    val selectedResponseForEdit: SurveyResponse? = null
+    val selectedResponseForEdit: SurveyResponse? = null,
+    /** Surveys whose repetition period has passed since the last answer. */
+    val dueSurveyIds: Set<String> = emptySet()
 )
 
 class SurveysViewModel(
@@ -36,20 +39,36 @@ class SurveysViewModel(
 
     val uiState: StateFlow<SurveysUiState> = combine(
         repository.getSurveys(),
+        repository.getLastResponseDates(),
         _currentSurveyId.flatMapLatest { id ->
             if (id == null) flowOf(emptyList()) else repository.getResponsesForSurvey(id)
         },
         _currentSurveyId,
         _isCreatingSurvey,
         _selectedResponseForEdit
-    ) { surveys, responses, currentSurveyId, isCreating, responseForEdit ->
-        val currentSurvey = surveys.find { it.id == currentSurveyId }
+    ) { values ->
+        // Six sources: combine() hands the values over as an array.
+        @Suppress("UNCHECKED_CAST")
+        val surveys = values[0] as List<Survey>
+        @Suppress("UNCHECKED_CAST")
+        val responses = values[1] as List<SurveyResponse>
+        val lastAnswers = values[2] as Map<String, Long>
+        val currentSurveyId = values[3] as String?
+        val isCreating = values[4] as Boolean
+        val responseForEdit = values[5] as SurveyResponse?
+
+        val now = System.currentTimeMillis()
+        val due = surveys.filter { survey ->
+            SurveySchedule.isDue(survey.frequency, lastAnswers[survey.id], now)
+        }.map { it.id }.toSet()
+
         SurveysUiState(
             surveys = surveys,
-            currentSurvey = currentSurvey,
+            currentSurvey = surveys.find { it.id == currentSurveyId },
             currentResponses = responses,
             isCreatingSurvey = isCreating,
-            selectedResponseForEdit = responseForEdit
+            selectedResponseForEdit = responseForEdit,
+            dueSurveyIds = due
         )
     }.stateIn(
         scope = viewModelScope,

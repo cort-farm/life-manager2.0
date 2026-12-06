@@ -71,6 +71,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.model.Folder
 import com.example.model.TextCard
+import com.example.util.CardCrypto
 import com.example.util.PasswordUtils
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -119,6 +120,8 @@ fun CardEditorDialog(
     var passwordHash by remember { mutableStateOf(base.passwordHash) }
 
     var isUnlocked by remember { mutableStateOf(!base.isPasswordProtected) }
+    // The key of the card that is open right now. It lives in memory only, never on disk.
+    var cardKey by remember { mutableStateOf<CardCrypto.CardKey?>(null) }
     var persisted by remember { mutableStateOf(card != null) }
     var deleted by remember { mutableStateOf(false) }
     var lastEdited by remember { mutableStateOf(if (card != null) base.updatedAt else 0L) }
@@ -126,6 +129,12 @@ fun CardEditorDialog(
     var showMove by remember { mutableStateOf(false) }
     var showLockDialog by remember { mutableStateOf(false) }
     var menuExpanded by remember { mutableStateOf(false) }
+
+    /** What actually goes to the database: the text of a protected card is stored as ciphertext. */
+    val storedContent: (String) -> String = { plain ->
+        val key = cardKey
+        if (isProtected && key != null) CardCrypto.encrypt(plain, key) ?: plain else plain
+    }
 
     fun snapshot() = EditorSnapshot(
         title = title.trim(),
@@ -156,7 +165,7 @@ fun CardEditorDialog(
         onSave(
             base.copy(
                 title = snap.title,
-                content = snap.content,
+                content = storedContent(snap.content),
                 tags = snap.tags,
                 folderId = snap.folderId,
                 isFavorite = snap.isFavorite,
@@ -171,6 +180,27 @@ fun CardEditorDialog(
         lastEdited = now
     }
     val currentFlush by rememberUpdatedState(flush)
+
+    // Opening a protected card: the password has to turn the stored text back into readable text.
+    val tryUnlock: (String) -> Boolean = tryUnlock@{ password ->
+        val stored = base.content
+        if (CardCrypto.isEncrypted(stored)) {
+            val opened = CardCrypto.open(stored, password) ?: return@tryUnlock false
+            cardKey = opened.first
+            content = opened.second
+            isUnlocked = true
+            return@tryUnlock true
+        }
+        // A card from before the text was encrypted: the stored hash decides, and the save
+        // this unlock triggers replaces the readable text with ciphertext.
+        if (!PasswordUtils.verifyPassword(password, base.passwordHash)) return@tryUnlock false
+        cardKey = CardCrypto.newKey(password)
+        content = stored
+        isUnlocked = true
+        lastSaved = null
+        currentFlush()
+        return@tryUnlock true
+    }
 
     val close: () -> Unit = {
         val isBlank = title.isBlank() && content.isBlank()
@@ -192,7 +222,7 @@ fun CardEditorDialog(
         onDeleteWithUndo(
             base.copy(
                 title = snap.title,
-                content = snap.content,
+                content = storedContent(snap.content),
                 tags = snap.tags,
                 folderId = snap.folderId,
                 isFavorite = snap.isFavorite,
@@ -328,8 +358,7 @@ fun CardEditorDialog(
                 if (!isUnlocked) {
                     UnlockContent(
                         isArabic = isArabic,
-                        passwordHash = base.passwordHash,
-                        onUnlocked = { isUnlocked = true },
+                        onTryUnlock = tryUnlock,
                         modifier = Modifier.weight(1f)
                     )
                 } else {
@@ -464,12 +493,19 @@ fun CardEditorDialog(
             isArabic = isArabic,
             onDismiss = { showLockDialog = false },
             onSetPassword = { password ->
-                passwordHash = PasswordUtils.hashPassword(password)
-                isProtected = true
+                val key = CardCrypto.newKey(password)
+                if (key != null) {
+                    // From the next save on, the text is stored encrypted with this password.
+                    passwordHash = PasswordUtils.hashPassword(password)
+                    cardKey = key
+                    isProtected = true
+                }
                 showLockDialog = false
             },
             onRemove = {
+                // Removing the lock writes the readable text back.
                 passwordHash = null
+                cardKey = null
                 isProtected = false
                 showLockDialog = false
             }
@@ -491,8 +527,7 @@ private fun transparentFieldColors(): TextFieldColors = TextFieldDefaults.colors
 @Composable
 private fun UnlockContent(
     isArabic: Boolean,
-    passwordHash: String?,
-    onUnlocked: () -> Unit,
+    onTryUnlock: (String) -> Boolean,
     modifier: Modifier = Modifier
 ) {
     var passwordInput by remember { mutableStateOf("") }
@@ -546,10 +581,7 @@ private fun UnlockContent(
         )
         Spacer(modifier = Modifier.height(12.dp))
         Button(
-            onClick = {
-                if (PasswordUtils.verifyPassword(passwordInput, passwordHash)) onUnlocked()
-                else passwordError = true
-            },
+            onClick = { if (!onTryUnlock(passwordInput)) passwordError = true },
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier
                 .fillMaxWidth()

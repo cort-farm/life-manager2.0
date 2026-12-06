@@ -8,8 +8,17 @@ import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
+/** Latest answer date for one survey; used to decide whether it is due again. */
+data class SurveyLastResponse(
+    val surveyId: String,
+    val lastResponseAt: Long?
+)
+
 @Dao
 interface SurveyDao {
+
+    @Query("SELECT surveyId, MAX(occurrenceDate) AS lastResponseAt FROM survey_responses GROUP BY surveyId")
+    fun observeLastResponseDates(): Flow<List<SurveyLastResponse>>
 
     // --- Surveys ---
     @Query("SELECT * FROM surveys ORDER BY createdAt DESC")

@@ -14,6 +14,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == "android.intent.action.QUICKBOOT_POWERON") {
             HabitNotificationScheduler.createNotificationChannel(context)
+            TaskNotificationScheduler.createNotificationChannel(context)
 
             CoroutineScope(Dispatchers.IO).launch {
                 try {
@@ -26,6 +27,9 @@ class BootReceiver : BroadcastReceiver() {
                     }
                 } catch (_: Exception) {
                 }
+
+                // Task alarms are rebuilt from the database as well, so a reboot does not lose them.
+                TaskNotificationScheduler.rescheduleAll(context)
             }
         }
     }

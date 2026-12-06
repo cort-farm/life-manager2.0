@@ -8,6 +8,11 @@ import com.example.data.local.TimerSessionDao
 import com.example.sync.FirestoreSyncManager
 import com.example.sync.SyncPreferences
 import com.example.sync.SyncWorker
+import com.example.ui.timer.TimerSessionManager
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object AppContainer {
     @Volatile
@@ -30,6 +35,9 @@ object AppContainer {
 
     @Volatile
     private var _timerSessionDao: TimerSessionDao? = null
+
+    @Volatile
+    private var _timerSessionManager: TimerSessionManager? = null
 
     @Volatile
     private var _syncPreferences: SyncPreferences? = null
@@ -55,8 +63,14 @@ object AppContainer {
     val goalRepository: GoalRepository
         get() = _goalRepository ?: throw IllegalStateException("AppContainer is not initialized yet. Call AppContainer.initialize(context)")
 
+    val database: LifeManagerDatabase
+        get() = _database ?: throw IllegalStateException("AppContainer is not initialized yet. Call AppContainer.initialize(context)")
+
     val timerSessionDao: TimerSessionDao
         get() = _timerSessionDao ?: throw IllegalStateException("AppContainer is not initialized yet. Call AppContainer.initialize(context)")
+
+    val timerSessionManager: TimerSessionManager
+        get() = _timerSessionManager ?: throw IllegalStateException("AppContainer is not initialized yet. Call AppContainer.initialize(context)")
 
     val syncPreferences: SyncPreferences
         get() = _syncPreferences ?: throw IllegalStateException("AppContainer is not initialized yet. Call AppContainer.initialize(context)")
@@ -81,6 +95,12 @@ object AppContainer {
                     _goalRepository = RoomGoalRepository(db.goalDao(), tombstoneDao)
 
                     _timerSessionDao = db.timerSessionDao()
+                    // One owner for the running focus session, shared by the screen and the service.
+                    _timerSessionManager = TimerSessionManager(
+                        context.applicationContext,
+                        _timerSessionDao!!,
+                        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+                    )
 
                     val prefs = SyncPreferences(context.applicationContext)
                     _syncPreferences = prefs
@@ -100,6 +120,13 @@ object AppContainer {
                             )
                         ) {
                             override fun onInvalidated(tables: Set<String>) {
+                                // A task may have gained, changed or lost its due time.
+                                if (tables.contains("tasks")) {
+                                    CoroutineScope(Dispatchers.IO).launch {
+                                        com.example.notification.TaskNotificationScheduler
+                                            .rescheduleAll(appContext)
+                                    }
+                                }
                                 val auth = _authManager ?: return
                                 val sync = _syncManager ?: return
                                 if (!auth.isUserSignedIn) return

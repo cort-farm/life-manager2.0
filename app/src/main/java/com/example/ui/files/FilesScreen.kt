@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.ExpandLess
@@ -88,6 +89,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,7 +99,14 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import coil.compose.AsyncImage
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import com.example.data.AppContainer
+import com.example.data.local.TrashItemEntity
+import com.example.util.FileTrash
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -185,37 +194,83 @@ private fun scanMediaCategory(context: android.content.Context, cat: BaseFolder)
         else -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
     }
     val out = ArrayList<FileItem>()
-    val projection = arrayOf(
-        MediaStore.MediaColumns.DATA,
-        MediaStore.MediaColumns.DISPLAY_NAME,
-        MediaStore.MediaColumns.SIZE,
-        MediaStore.MediaColumns.DATE_MODIFIED
-    )
+    // RELATIVE_PATH replaced DATA on Android 10+; ask for it only where it exists.
+    val projection = buildList {
+        add(MediaStore.MediaColumns._ID)
+        add(MediaStore.MediaColumns.DISPLAY_NAME)
+        add(MediaStore.MediaColumns.SIZE)
+        add(MediaStore.MediaColumns.DATE_MODIFIED)
+        add(MediaStore.MediaColumns.DATA)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) add(MediaStore.MediaColumns.RELATIVE_PATH)
+    }.toTypedArray()
     try {
         context.contentResolver.query(
             uri, projection, null, null,
             MediaStore.MediaColumns.DATE_MODIFIED + " DESC"
         )?.use { c ->
-            val pathCol = c.getColumnIndex(MediaStore.MediaColumns.DATA)
-            if (pathCol < 0) return baseSubdirs(cat)
+            val idCol = c.getColumnIndex(MediaStore.MediaColumns._ID)
             val nameCol = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
             val sizeCol = c.getColumnIndex(MediaStore.MediaColumns.SIZE)
             val dateCol = c.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+            val dataCol = c.getColumnIndex(MediaStore.MediaColumns.DATA)
+            val relPathCol = c.getColumnIndex("relative_path")
             while (c.moveToNext()) {
-                val path = c.getString(pathCol) ?: continue
-                val f = File(path)
-                if (!f.isFile) continue
-                val name = if (nameCol >= 0) c.getString(nameCol) ?: f.name else f.name
-                val size = if (sizeCol >= 0) c.getLong(sizeCol) else f.length()
+                val name = (if (nameCol >= 0) c.getString(nameCol) else null)
+                    ?: (if (idCol >= 0) c.getString(idCol) else null)
+                    ?: continue
+                val file = resolveMediaFile(c, dataCol, relPathCol, name) ?: continue
+                val size = if (sizeCol >= 0) c.getLong(sizeCol) else file.length()
                 // DATE_MODIFIED is seconds; FileItem wants millis.
-                val modified = if (dateCol >= 0) c.getLong(dateCol) * 1000 else f.lastModified()
-                out.add(FileItem(f, false, name, size, modified))
+                val modified = if (dateCol >= 0) c.getLong(dateCol) * 1000 else file.lastModified()
+                out.add(FileItem(file, false, name, size, modified))
             }
         }
     } catch (e: Exception) {
         // If MediaStore is unavailable, show the base folder's subfolders only.
     }
     return baseSubdirs(cat) + out
+}
+
+/**
+ * Finds the real file behind a MediaStore row.
+ *
+ * MediaStore.DATA is deprecated from Android 10: it can be empty, or point at a path that no
+ * longer exists, which used to make real files vanish from this list. When DATA does not lead
+ * to a file we rebuild the path from RELATIVE_PATH (the documented replacement), and we also
+ * check the usual shared folders as a last resort.
+ */
+private fun resolveMediaFile(
+    c: android.database.Cursor,
+    dataCol: Int,
+    relPathCol: Int,
+    name: String
+): File? {
+    val dataPath = if (dataCol >= 0) c.getString(dataCol) else null
+    if (!dataPath.isNullOrBlank()) {
+        val direct = File(dataPath)
+        if (direct.isFile) return direct
+    }
+    val relPath = if (relPathCol >= 0) c.getString(relPathCol) else null
+    val root = Environment.getExternalStorageDirectory()
+    if (!relPath.isNullOrBlank()) {
+        val rebuilt = File(root, relPath.trimEnd('/') + "/" + name)
+        if (rebuilt.isFile) return rebuilt
+    }
+    for (dir in listOf(
+        Environment.DIRECTORY_DCIM,
+        Environment.DIRECTORY_PICTURES,
+        Environment.DIRECTORY_MOVIES,
+        Environment.DIRECTORY_MUSIC,
+        Environment.DIRECTORY_DOWNLOADS
+    )) {
+        val candidate = File(File(root, dir), name)
+        if (candidate.isFile) return candidate
+    }
+    // Keep the best-known path even when the file cannot be confirmed, so the row is not
+    // silently dropped from the list; the screen reports it as missing when it is opened.
+    if (!dataPath.isNullOrBlank()) return File(dataPath)
+    if (!relPath.isNullOrBlank()) return File(root, relPath.trimEnd('/') + "/" + name)
+    return null
 }
 
 /**
@@ -396,6 +451,13 @@ fun FilesScreen(
     var showNewFolderDialog by rememberSaveable { mutableStateOf(false) }
     var renameTargetPath by rememberSaveable { mutableStateOf<String?>(null) }
     var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    var showTrash by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    // The trash is local only; if the container is not ready (previews, tests) it stays empty.
+    val trashDao = remember { runCatching { AppContainer.database.trashDao() }.getOrNull() }
+    val trashItems by remember(trashDao) {
+        trashDao?.observeAll() ?: flowOf(emptyList<TrashItemEntity>())
+    }.collectAsState(initial = emptyList())
     var showMoveDialog by rememberSaveable { mutableStateOf(false) }
 
     val currentDir: File? = currentDirPath?.let { File(it) }
@@ -597,6 +659,15 @@ fun FilesScreen(
                         contentDescription = if (isArabic) "تغيير العرض" else "Toggle view"
                     )
                 }
+                IconButton(
+                    onClick = { showTrash = true },
+                    modifier = Modifier.testTag("open_trash_btn")
+                ) {
+                    Icon(
+                        Icons.Filled.DeleteSweep,
+                        contentDescription = if (isArabic) "سلة المحذوفات" else "Trash"
+                    )
+                }
                 IconButton(onClick = { refresh() }) {
                     Icon(Icons.Filled.Refresh, contentDescription = if (isArabic) "تحديث" else "Refresh")
                 }
@@ -768,29 +839,39 @@ fun FilesScreen(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text(if (isArabic) "حذف العناصر المحددة؟" else "Delete selected items?") },
+            title = { Text(if (isArabic) "نقل إلى سلة المحذوفات؟" else "Move to the trash?") },
             text = {
                 Text(
                     if (isArabic)
-                        "سيتم حذف ${selected.size} عنصر من هاتفك نهائيًا، ولا يمكن التراجع."
+                        "سينتقل ${selected.size} عنصر إلى سلة المحذوفات، ويمكنك استرجاعه أو إفراغ السلة لاحقاً."
                     else
-                        "${selected.size} item(s) will be permanently deleted from your phone. This cannot be undone."
+                        "${selected.size} item(s) will move to the trash. You can restore them, or empty the trash later."
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    var ok = 0
-                    selected.forEach { path ->
-                        if (File(path).deleteRecursively()) ok++
-                    }
-                    toast(
-                        if (isArabic) "تم حذف $ok عنصر" else "Deleted $ok item(s)"
-                    )
-                    setSelected(emptySet())
+                    val dao = trashDao
                     showDeleteConfirm = false
-                    refresh()
+                    if (dao == null) {
+                        toast(if (isArabic) "تعذر الوصول إلى السلة" else "The trash is unavailable")
+                        return@TextButton
+                    }
+                    val paths = selected.toList()
+                    setSelected(emptySet())
+                    scope.launch {
+                        var moved = 0
+                        withContext(Dispatchers.IO) {
+                            paths.forEach { path ->
+                                if (FileTrash.moveToTrash(File(path), dao)) moved++
+                            }
+                        }
+                        toast(
+                            if (isArabic) "نُقل $moved عنصر إلى السلة" else "Moved $moved item(s) to the trash"
+                        )
+                        refresh()
+                    }
                 }) {
-                    Text(if (isArabic) "حذف" else "Delete", color = MaterialTheme.colorScheme.error)
+                    Text(if (isArabic) "نقل" else "Move to trash", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -798,6 +879,46 @@ fun FilesScreen(
                     Text(if (isArabic) "إلغاء" else "Cancel")
                 }
             }
+        )
+    }
+
+    if (showTrash) {
+        val dao = trashDao
+        TrashScreen(
+            isArabic = isArabic,
+            items = trashItems,
+            onRestore = { item ->
+                if (dao != null) {
+                    scope.launch {
+                        val restored = withContext(Dispatchers.IO) { FileTrash.restore(item, dao) }
+                        toast(
+                            if (restored) {
+                                if (isArabic) "تم الاسترجاع" else "Restored"
+                            } else {
+                                if (isArabic) "تعذر الاسترجاع" else "Could not restore it"
+                            }
+                        )
+                        refresh()
+                    }
+                }
+            },
+            onDeleteForever = { item ->
+                if (dao != null) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { FileTrash.deleteForever(item, dao) }
+                        refresh()
+                    }
+                }
+            },
+            onEmptyTrash = {
+                if (dao != null) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) { FileTrash.empty(dao) }
+                        refresh()
+                    }
+                }
+            },
+            onBack = { showTrash = false }
         )
     }
 

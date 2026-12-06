@@ -158,7 +158,8 @@ fun ChecklistDataCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (item.isDone) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
                         textDecoration = if (item.isDone) TextDecoration.LineThrough else null,
-                        maxLines = 1,
+                        // Wrap instead of truncating: one line cut off most of a long item.
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )

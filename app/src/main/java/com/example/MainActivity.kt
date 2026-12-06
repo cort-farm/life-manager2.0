@@ -13,6 +13,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import com.example.settings.AppSettings
+import com.example.settings.ThemeMode
 import com.example.ui.MainScreen
 import com.example.ui.theme.MyApplicationTheme
 import kotlinx.coroutines.Dispatchers
@@ -24,24 +27,28 @@ class MainActivity : ComponentActivity() {
         try {
             com.example.data.AppContainer.initialize(applicationContext)
             com.example.data.AppContainer.requestSyncOnForeground(applicationContext)
+            // A focus session that was running when the app closed comes back with its notification.
+            com.example.data.AppContainer.timerSessionManager.restore()
+            lifecycleScope.launch(Dispatchers.IO) {
+                com.example.notification.TaskNotificationScheduler.rescheduleAll(applicationContext)
+            }
         } catch (_: Exception) {}
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.example.data.AppContainer.initialize(applicationContext)
-        // Seed once, then safely reorder unchanged legacy schedule rows, including later sync pulls.
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                com.example.data.StudyPlanSeeder.seedIfNeeded(
-                    applicationContext,
-                    com.example.data.AppContainer.taskRepository
-                )
-            } catch (_: Exception) {}
-        }
         setContent {
+            val context = LocalContext.current
+            val settings = remember { AppSettings(context) }
             val systemDark = isSystemInDarkTheme()
-            var isDarkTheme by remember { mutableStateOf(systemDark) }
+            // The theme choice is stored on the device, so it survives restarts.
+            var themeMode by remember { mutableStateOf(settings.themeMode) }
+            val isDarkTheme = when (themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
 
             // Status/navigation bar icons follow the in-app theme (not the system one)
             DisposableEffect(isDarkTheme) {
@@ -57,7 +64,11 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme(darkTheme = isDarkTheme) {
                 MainScreen(
                     isDarkTheme = isDarkTheme,
-                    onToggleTheme = { isDarkTheme = !isDarkTheme }
+                    onToggleTheme = {
+                        val nextMode = if (isDarkTheme) ThemeMode.LIGHT else ThemeMode.DARK
+                        themeMode = nextMode
+                        settings.setThemeMode(nextMode)
+                    }
                 )
             }
         }

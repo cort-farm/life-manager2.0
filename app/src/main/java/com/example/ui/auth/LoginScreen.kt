@@ -70,6 +70,7 @@ import com.example.auth.AuthPreferences
 import com.example.auth.AuthState
 import com.example.auth.AuthUser
 import com.example.data.AppContainer
+import com.example.ui.components.SyncStatusDialog
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -461,6 +462,9 @@ private fun SignedInContent(
 ) {
     val coroutineScope = rememberCoroutineScope()
     var isManualSyncing by remember { mutableStateOf(false) }
+    var showSyncStatus by remember { mutableStateOf(false) }
+    // Live sync state (idle / syncing / synced / error), so the dialog shows the real status.
+    val syncInfo by AppContainer.syncPreferences.syncInfo.collectAsState()
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -595,6 +599,36 @@ private fun SignedInContent(
                 } else {
                     if (isArabic) "مزامنة سحابية الآن" else "Sync Now with Cloud"
                 }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Sync status: what the last sync did, and a way to retry it.
+        OutlinedButton(
+            onClick = { showSyncStatus = true },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("open_sync_status_btn")
+        ) {
+            Icon(
+                imageVector = Icons.Default.CloudDone,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (isArabic) "حالة المزامنة" else "Sync Status",
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        if (showSyncStatus) {
+            SyncStatusDialog(
+                syncInfo = syncInfo,
+                isArabic = isArabic,
+                onDismiss = { showSyncStatus = false }
             )
         }
 

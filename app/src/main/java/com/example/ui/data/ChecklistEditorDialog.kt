@@ -678,7 +678,9 @@ private fun ChecklistItemRow(
             TextField(
                 value = item.text,
                 onValueChange = onTextChange,
-                singleLine = true,
+                // Wrap long items onto more lines instead of cutting them off at the side.
+                minLines = 1,
+                maxLines = 4,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     textDecoration = if (item.isDone) TextDecoration.LineThrough else TextDecoration.None,
                     color = if (item.isDone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
@@ -860,10 +862,11 @@ private fun ChecklistItemRow(
                     }
                     if (item.note.isNotBlank()) {
                         Text(
-                            text = item.note.lineSequence().first(),
+                            // Show the note itself and let it wrap; the first line alone hid the rest.
+                            text = item.note,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
