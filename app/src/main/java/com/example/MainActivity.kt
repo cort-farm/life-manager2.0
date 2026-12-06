@@ -36,15 +36,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.example.data.AppContainer.initialize(applicationContext)
-        // Seed once, then safely reorder unchanged legacy schedule rows, including later sync pulls.
-        lifecycleScope.launch(Dispatchers.IO) {
-            try {
-                com.example.data.StudyPlanSeeder.seedIfNeeded(
-                    applicationContext,
-                    com.example.data.AppContainer.taskRepository
-                )
-            } catch (_: Exception) {}
-        }
         setContent {
             val context = LocalContext.current
             val settings = remember { AppSettings(context) }
