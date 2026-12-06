@@ -2,47 +2,57 @@ package com.example.util
 
 import java.security.MessageDigest
 import java.security.SecureRandom
-import android.util.Base64
 
+/**
+ * Password hashing for protected cards.
+ *
+ * New hashes are PBKDF2, slow on purpose, because a fast hash would make the
+ * encryption key guessable at the same speed. Hashes written by older versions
+ * (salted SHA-256) still verify, and are replaced the next time the password is set.
+ *
+ * New format: `pbkdf2:<algorithm>:<iterations>:<salt>:<hash>`
+ * Old format: `<salt>:<hash>` (SHA-256)
+ */
 object PasswordUtils {
 
-    /**
-     * Hashes password using SHA-256 with a secure random salt.
-     * Format: saltBase64:hashBase64
-     */
+    private const val ITERATIONS = 120_000
+    private const val SALT_BYTES = 16
+    private const val HASH_BITS = 256
+
     fun hashPassword(password: String): String {
-        val random = SecureRandom()
-        val salt = ByteArray(16)
-        random.nextBytes(salt)
-
-        val digest = MessageDigest.getInstance("SHA-256")
-        digest.update(salt)
-        val hash = digest.digest(password.toByteArray(Charsets.UTF_8))
-
-        val saltStr = Base64.encodeToString(salt, Base64.NO_WRAP)
-        val hashStr = Base64.encodeToString(hash, Base64.NO_WRAP)
-        return "$saltStr:$hashStr"
+        val salt = ByteArray(SALT_BYTES).also { SecureRandom().nextBytes(it) }
+        val algorithm = Pbkdf2.defaultAlgorithm()
+        val hash = Pbkdf2.derive(password, salt, ITERATIONS, algorithm, HASH_BITS) ?: ByteArray(0)
+        return "pbkdf2:$algorithm:$ITERATIONS:${B64.encode(salt)}:${B64.encode(hash)}"
     }
 
-    /**
-     * Verifies entered password against stored salt:hash string.
-     */
     fun verifyPassword(password: String, storedHash: String?): Boolean {
         if (storedHash.isNullOrBlank()) return false
         val parts = storedHash.split(":")
-        if (parts.size != 2) return false
-
         return try {
-            val salt = Base64.decode(parts[0], Base64.NO_WRAP)
-            val expectedHash = Base64.decode(parts[1], Base64.NO_WRAP)
-
-            val digest = MessageDigest.getInstance("SHA-256")
-            digest.update(salt)
-            val computedHash = digest.digest(password.toByteArray(Charsets.UTF_8))
-
-            MessageDigest.isEqual(expectedHash, computedHash)
+            when {
+                parts.size == 5 && parts[0] == "pbkdf2" -> {
+                    val iterations = parts[2].toIntOrNull() ?: return false
+                    val salt = B64.decode(parts[3]) ?: return false
+                    val expected = B64.decode(parts[4]) ?: return false
+                    val computed = Pbkdf2.derive(password, salt, iterations, parts[1], expected.size * 8)
+                        ?: return false
+                    MessageDigest.isEqual(expected, computed)
+                }
+                parts.size == 2 -> {
+                    val salt = B64.decode(parts[0]) ?: return false
+                    val expected = B64.decode(parts[1]) ?: return false
+                    MessageDigest.isEqual(expected, sha256(salt, password))
+                }
+                else -> false
+            }
         } catch (_: Exception) {
             false
         }
     }
+
+    private fun sha256(salt: ByteArray, password: String): ByteArray =
+        MessageDigest.getInstance("SHA-256")
+            .apply { update(salt) }
+            .digest(password.toByteArray(Charsets.UTF_8))
 }
