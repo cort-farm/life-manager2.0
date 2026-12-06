@@ -30,7 +30,7 @@ class TaskReminderReceiver : BroadcastReceiver() {
         )
 
         val notification = NotificationCompat.Builder(context, TaskNotificationScheduler.CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_logo)
             .setContentTitle(title)
             .setContentText("حان وقت هذه المهمة الآن")
             .setStyle(NotificationCompat.BigTextStyle().bigText("حان وقت هذه المهمة الآن"))
