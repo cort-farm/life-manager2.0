@@ -10,6 +10,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
+import android.view.View
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.R
@@ -123,6 +126,11 @@ class TimerForegroundService : Service() {
             if (isArabic) "استئناف" else "Resume"
         }
         val stopLabel = if (isArabic) "إنهاء" else "Stop"
+        val stateText = when {
+            session.isRunning -> goalText
+            goalText.isBlank() -> pausedText
+            else -> "$pausedText · $goalText"
+        }
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_logo)
@@ -133,6 +141,19 @@ class TimerForegroundService : Service() {
             .setContentIntent(openPending)
             .addAction(0, toggleLabel, togglePending)
             .addAction(0, stopLabel, stopPending)
+            // The expanded form: a big live timer with the same two buttons.
+            .setCustomBigContentView(
+                buildBigView(
+                    session = session,
+                    isArabic = isArabic,
+                    typeLabel = typeLabel,
+                    stateText = stateText,
+                    toggleLabel = toggleLabel,
+                    stopLabel = stopLabel,
+                    togglePending = togglePending,
+                    stopPending = stopPending
+                )
+            )
 
         if (session.isRunning) {
             // The chronometer counts up from the real elapsed time, so it matches the screen
@@ -142,14 +163,64 @@ class TimerForegroundService : Service() {
                 .setShowWhen(true)
                 .setWhen(System.currentTimeMillis() - elapsed)
         } else {
-            builder.setContentText(
-                if (goalText.isBlank()) pausedText else "$pausedText · $goalText"
-            )
+            builder.setContentText(stateText)
                 .setUsesChronometer(false)
                 .setShowWhen(false)
                 .setSubText(formatElapsed(elapsed))
         }
         return builder.build()
+    }
+
+    /**
+     * The expanded notification: a large live timer, the session type, and the pause/resume and
+     * stop buttons. The chronometer is a real Chronometer view, so it keeps ticking inside the
+     * system shade without the app waking up.
+     */
+    private fun buildBigView(
+        session: FocusSession,
+        isArabic: Boolean,
+        typeLabel: String,
+        stateText: String,
+        toggleLabel: String,
+        stopLabel: String,
+        togglePending: PendingIntent,
+        stopPending: PendingIntent
+    ): RemoteViews {
+        val views = RemoteViews(packageName, R.layout.notification_timer_big)
+        val elapsed = session.elapsedMs(System.currentTimeMillis())
+
+        // The card follows the app's language, so an Arabic session reads right to left like the app.
+        // RemoteViews has no public layout-direction call, so it goes through the view's own setter.
+        if (isArabic) {
+            views.setInt(R.id.notification_root, "setLayoutDirection", View.LAYOUT_DIRECTION_RTL)
+        }
+
+        views.setTextViewText(R.id.notification_session_type, typeLabel)
+        views.setTextViewText(R.id.notification_goal, stateText)
+
+        if (session.isRunning) {
+            views.setViewVisibility(R.id.notification_chronometer, View.VISIBLE)
+            views.setViewVisibility(R.id.notification_paused_time, View.GONE)
+            // A Chronometer counts from elapsedRealtime, so its base is now minus the elapsed time.
+            views.setChronometer(
+                R.id.notification_chronometer,
+                SystemClock.elapsedRealtime() - elapsed,
+                null,
+                true
+            )
+        } else {
+            // A stopped Chronometer would show the wrong number, so a paused session shows a
+            // plain text time that simply stays where it was paused.
+            views.setViewVisibility(R.id.notification_chronometer, View.GONE)
+            views.setViewVisibility(R.id.notification_paused_time, View.VISIBLE)
+            views.setTextViewText(R.id.notification_paused_time, formatElapsed(elapsed))
+        }
+
+        views.setTextViewText(R.id.notification_toggle, toggleLabel)
+        views.setTextViewText(R.id.notification_stop, stopLabel)
+        views.setOnClickPendingIntent(R.id.notification_toggle, togglePending)
+        views.setOnClickPendingIntent(R.id.notification_stop, stopPending)
+        return views
     }
 
     private fun formatElapsed(ms: Long): String {
