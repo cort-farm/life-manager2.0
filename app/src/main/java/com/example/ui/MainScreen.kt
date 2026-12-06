@@ -17,9 +17,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.settings.AppSettings
 import com.example.ui.auth.LoginScreen
 import com.example.ui.celebration.CelebrationHost
 import com.example.ui.components.AppDrawerContent
@@ -47,7 +49,10 @@ fun MainScreen(
     onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var isArabic by remember { mutableStateOf(true) }
+    // The language choice is stored on the device, so it survives restarts.
+    val context = LocalContext.current
+    val settings = remember { AppSettings(context) }
+    var isArabic by remember { mutableStateOf(settings.isArabic) }
     var currentTab by remember { mutableStateOf(AppTab.HABITS) }
     var showLogin by remember { mutableStateOf(false) }
 
@@ -98,7 +103,11 @@ fun MainScreen(
                     subtitle = if (isArabic) "إدارة المهام والإنتاجية اليومية" else "Daily Tasks & Productivity",
                     isArabic = isArabic,
                     isDarkTheme = isDarkTheme,
-                    onToggleLanguage = { isArabic = !isArabic },
+                    onToggleLanguage = {
+                        val nextArabic = !isArabic
+                        isArabic = nextArabic
+                        settings.setArabic(nextArabic)
+                    },
                     onToggleTheme = onToggleTheme,
                     onAccountClick = { showLogin = true },
                     onMenuClick = { scope.launch { drawerState.open() } },
