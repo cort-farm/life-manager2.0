@@ -34,7 +34,7 @@ class HabitReminderReceiver : BroadcastReceiver() {
         )
 
         val notification = NotificationCompat.Builder(context, HabitNotificationScheduler.CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_logo)
             .setContentTitle(habitName)
             .setContentText(habitDesc.ifBlank { "حان وقت إنجاز عادتك المجدولة اليوم" })
             .setStyle(NotificationCompat.BigTextStyle().bigText(habitDesc.ifBlank { "حان وقت إنجاز عادتك المجدولة اليوم" }))
