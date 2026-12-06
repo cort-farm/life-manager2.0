@@ -3,6 +3,7 @@ package com.example.ui.habits
 import android.app.TimePickerDialog
 import com.example.model.Habit
 import com.example.model.HabitTimeGroup
+import com.example.util.DateTimeUtils
 import com.example.model.habitTimeGroup
 import android.Manifest
 import android.content.pm.PackageManager
@@ -98,6 +99,7 @@ fun AddHabitBottomSheet(
     var scheduledTime by remember { mutableStateOf(initialHabit?.scheduledTime) }
     var timeError by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf(false) }
+    var reminderError by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -383,11 +385,26 @@ fun AddHabitBottomSheet(
                 Column(modifier = Modifier.padding(top = 12.dp)) {
                     OutlinedTextField(
                         value = notificationTime,
-                        onValueChange = { notificationTime = it },
+                        onValueChange = {
+                            notificationTime = it
+                            reminderError = false
+                        },
                         label = { Text(if (isArabic) "وقت التذكير" else "Reminder Time") },
                         placeholder = { Text(if (isArabic) "مثال: 08:00 ص أو 20:00" else "e.g., 08:00 AM") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
+                        isError = reminderError,
+                        supportingText = if (reminderError) {
+                            {
+                                Text(
+                                    text = if (isArabic) {
+                                        "وقت غير مفهوم. اكتبه مثل 08:00 ص أو 20:30، وإلا لن يعمل التنبيه."
+                                    } else {
+                                        "Cannot read this time. Write it like 08:00 AM or 20:30, otherwise no reminder is scheduled."
+                                    }
+                                )
+                            }
+                        } else null,
                         shape = RoundedCornerShape(12.dp)
                     )
 
@@ -460,6 +477,8 @@ fun AddHabitBottomSheet(
                         nameError = true
                     } else if (habitTimeGroup(scheduledTime) == HabitTimeGroup.UNSCHEDULED) {
                         timeError = true
+                    } else if (notificationEnabled && DateTimeUtils.normalizeHourMinute(notificationTime) == null) {
+                        reminderError = true
                     } else {
                         val effectiveDays = if (isEveryDay) {
                             setOf(1, 2, 3, 4, 5, 6, 7)
@@ -472,7 +491,8 @@ fun AddHabitBottomSheet(
                             isEveryDay,
                             effectiveDays,
                             notificationEnabled,
-                            notificationTime.takeIf { notificationEnabled },
+                            // Stored in a single canonical form ("HH:mm") so the scheduler always reads it.
+                            if (notificationEnabled) DateTimeUtils.normalizeHourMinute(notificationTime) else null,
                             initialHabit?.categoryIcon ?: "check_circle",
                             selectedColor,
                             scheduledTime!!

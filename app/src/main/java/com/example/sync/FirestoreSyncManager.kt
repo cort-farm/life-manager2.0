@@ -256,30 +256,9 @@ class FirestoreSyncManager(
 
     private suspend fun syncTasks(userDoc: com.google.firebase.firestore.DocumentReference) {
         val tasksCol = userDoc.collection("tasks")
-        val localTasks = database.taskDao().getAllTasksSync()
 
         // Push local tasks
-        for (task in localTasks) {
-            val taskMap = hashMapOf<String, Any?>(
-                "id" to task.id,
-                "title" to task.title,
-                "description" to task.description,
-                "dueDate" to task.dueDate,
-                "dueTime" to task.dueTime,
-                "isCompleted" to task.isCompleted,
-                "createdAt" to task.createdAt,
-                "completedAt" to task.completedAt,
-                "updatedAt" to task.updatedAt,
-                "priority" to task.priority,
-                "category" to task.category,
-                "recurrenceType" to task.recurrenceType,
-                "recurrenceDays" to task.recurrenceDays,
-                "seriesId" to task.seriesId
-            )
-            pushIfChanged(tasksCol.document(task.id), taskMap)
-        }
 
-        // Pull remote tasks
         val remoteTasks = fetchRemote(tasksCol)
         for (doc in remoteTasks.documents) {
             val id = doc.getString("id") ?: doc.id
@@ -323,33 +302,36 @@ class FirestoreSyncManager(
                 database.taskDao().updateTask(updatedTask)
             }
         }
+
+        val localTasks = database.taskDao().getAllTasksSync()
+
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (task in localTasks) {
+            val taskMap = hashMapOf<String, Any?>(
+                "id" to task.id,
+                "title" to task.title,
+                "description" to task.description,
+                "dueDate" to task.dueDate,
+                "dueTime" to task.dueTime,
+                "isCompleted" to task.isCompleted,
+                "createdAt" to task.createdAt,
+                "completedAt" to task.completedAt,
+                "updatedAt" to task.updatedAt,
+                "priority" to task.priority,
+                "category" to task.category,
+                "recurrenceType" to task.recurrenceType,
+                "recurrenceDays" to task.recurrenceDays,
+                "seriesId" to task.seriesId
+            )
+            pushIfChanged(tasksCol.document(task.id), taskMap)
+        }
     }
 
     private suspend fun syncHabits(userDoc: com.google.firebase.firestore.DocumentReference) {
         val habitsCol = userDoc.collection("habits")
-        val localHabits = database.habitDao().getAllHabitsSync()
 
         // Push local habits
-        for (h in localHabits) {
-            val map = hashMapOf<String, Any?>(
-                "id" to h.id,
-                "name" to h.name,
-                "description" to h.description,
-                "isEveryDay" to h.isEveryDay,
-                "daysOfWeek" to h.daysOfWeek,
-                "notificationEnabled" to h.notificationEnabled,
-                "notificationTime" to h.notificationTime,
-                "scheduledTime" to h.scheduledTime,
-                "createdAt" to h.createdAt,
-                "updatedAt" to h.updatedAt,
-                "colorHex" to h.colorHex,
-                "categoryIcon" to h.categoryIcon,
-                "sortOrder" to h.sortOrder
-            )
-            pushIfChanged(habitsCol.document(h.id), map)
-        }
 
-        // Pull remote habits
         val remoteHabits = fetchRemote(habitsCol)
         for (doc in remoteHabits.documents) {
             val id = doc.getString("id") ?: doc.id
@@ -391,21 +373,32 @@ class FirestoreSyncManager(
                 database.habitDao().updateHabit(updatedHabit)
             }
         }
+
+        val localHabits = database.habitDao().getAllHabitsSync()
+
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (h in localHabits) {
+            val map = hashMapOf<String, Any?>(
+                "id" to h.id,
+                "name" to h.name,
+                "description" to h.description,
+                "isEveryDay" to h.isEveryDay,
+                "daysOfWeek" to h.daysOfWeek,
+                "notificationEnabled" to h.notificationEnabled,
+                "notificationTime" to h.notificationTime,
+                "scheduledTime" to h.scheduledTime,
+                "createdAt" to h.createdAt,
+                "updatedAt" to h.updatedAt,
+                "colorHex" to h.colorHex,
+                "categoryIcon" to h.categoryIcon,
+                "sortOrder" to h.sortOrder
+            )
+            pushIfChanged(habitsCol.document(h.id), map)
+        }
     }
 
     private suspend fun syncHabitCompletions(userDoc: com.google.firebase.firestore.DocumentReference) {
         val col = userDoc.collection("habit_completions")
-        val localCompletions = database.habitDao().getAllCompletionsSync()
-
-        for (c in localCompletions) {
-            val docId = "${c.habitId}__${c.dateTimestamp}"
-            val map = hashMapOf(
-                "habitId" to c.habitId,
-                "dateTimestamp" to c.dateTimestamp,
-                "completedAt" to c.completedAt
-            )
-            pushIfChanged(col.document(docId), map)
-        }
 
         val remoteCompletions = fetchRemote(col)
         for (doc in remoteCompletions.documents) {
@@ -422,22 +415,23 @@ class FirestoreSyncManager(
                 )
             }
         }
+
+        val localCompletions = database.habitDao().getAllCompletionsSync()
+
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (c in localCompletions) {
+            val docId = "${c.habitId}__${c.dateTimestamp}"
+            val map = hashMapOf(
+                "habitId" to c.habitId,
+                "dateTimestamp" to c.dateTimestamp,
+                "completedAt" to c.completedAt
+            )
+            pushIfChanged(col.document(docId), map)
+        }
     }
 
     private suspend fun syncHabitResolutions(userDoc: com.google.firebase.firestore.DocumentReference) {
         val col = userDoc.collection("habit_resolutions")
-        val localResolutions = database.habitDao().getAllMissedResolutionsSync()
-
-        for (r in localResolutions) {
-            val docId = "${r.habitId}__${r.dateTimestamp}"
-            val map = hashMapOf(
-                "habitId" to r.habitId,
-                "dateTimestamp" to r.dateTimestamp,
-                "resolution" to r.resolution,
-                "resolvedAt" to r.resolvedAt
-            )
-            pushIfChanged(col.document(docId), map)
-        }
 
         val remoteResolutions = fetchRemote(col)
         for (doc in remoteResolutions.documents) {
@@ -454,24 +448,24 @@ class FirestoreSyncManager(
                 )
             )
         }
+
+        val localResolutions = database.habitDao().getAllMissedResolutionsSync()
+
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (r in localResolutions) {
+            val docId = "${r.habitId}__${r.dateTimestamp}"
+            val map = hashMapOf(
+                "habitId" to r.habitId,
+                "dateTimestamp" to r.dateTimestamp,
+                "resolution" to r.resolution,
+                "resolvedAt" to r.resolvedAt
+            )
+            pushIfChanged(col.document(docId), map)
+        }
     }
 
     private suspend fun syncFolders(userDoc: com.google.firebase.firestore.DocumentReference) {
         val col = userDoc.collection("folders")
-        val localFolders = database.folderDao().getAllFoldersSync()
-
-        for (f in localFolders) {
-            val map = hashMapOf<String, Any?>(
-                "id" to f.id,
-                "name" to f.name,
-                "description" to f.description,
-                "colorHex" to f.colorHex,
-                "iconName" to f.iconName,
-                "createdAt" to f.createdAt,
-                "updatedAt" to f.updatedAt
-            )
-            pushIfChanged(col.document(f.id), map)
-        }
 
         val remoteFolders = fetchRemote(col)
         for (doc in remoteFolders.documents) {
@@ -502,27 +496,26 @@ class FirestoreSyncManager(
                 database.folderDao().updateFolder(updatedFolder)
             }
         }
+
+        val localFolders = database.folderDao().getAllFoldersSync()
+
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (f in localFolders) {
+            val map = hashMapOf<String, Any?>(
+                "id" to f.id,
+                "name" to f.name,
+                "description" to f.description,
+                "colorHex" to f.colorHex,
+                "iconName" to f.iconName,
+                "createdAt" to f.createdAt,
+                "updatedAt" to f.updatedAt
+            )
+            pushIfChanged(col.document(f.id), map)
+        }
     }
 
     private suspend fun syncTextCards(userDoc: com.google.firebase.firestore.DocumentReference) {
         val col = userDoc.collection("text_cards")
-        val localCards = database.textCardDao().getAllCardsSync()
-
-        for (c in localCards) {
-            val map = hashMapOf<String, Any?>(
-                "id" to c.id,
-                "title" to c.title,
-                "content" to c.content,
-                "folderId" to c.folderId,
-                "isFavorite" to c.isFavorite,
-                "isPasswordProtected" to c.isPasswordProtected,
-                "passwordHash" to c.passwordHash,
-                "tags" to c.tags,
-                "createdAt" to c.createdAt,
-                "updatedAt" to c.updatedAt
-            )
-            pushIfChanged(col.document(c.id), map)
-        }
 
         val remoteCards = fetchRemote(col)
         for (doc in remoteCards.documents) {
@@ -557,27 +550,30 @@ class FirestoreSyncManager(
                 database.textCardDao().updateCard(updatedCard)
             }
         }
-    }
 
-    private suspend fun syncChecklists(userDoc: com.google.firebase.firestore.DocumentReference) {
-        val col = userDoc.collection("checklists")
-        val dao = database.checklistDao()
-        val local = dao.getAllChecklistsSync()
+        val localCards = database.textCardDao().getAllCardsSync()
 
-        for (c in local) {
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (c in localCards) {
             val map = hashMapOf<String, Any?>(
                 "id" to c.id,
                 "title" to c.title,
+                "content" to c.content,
                 "folderId" to c.folderId,
                 "isFavorite" to c.isFavorite,
-                "itemsJson" to c.itemsJson,
-                "ratingMode" to c.ratingMode,
-                "ratingLabelsJson" to c.ratingLabelsJson,
+                "isPasswordProtected" to c.isPasswordProtected,
+                "passwordHash" to c.passwordHash,
+                "tags" to c.tags,
                 "createdAt" to c.createdAt,
                 "updatedAt" to c.updatedAt
             )
             pushIfChanged(col.document(c.id), map)
         }
+    }
+
+    private suspend fun syncChecklists(userDoc: com.google.firebase.firestore.DocumentReference) {
+        val col = userDoc.collection("checklists")
+        val dao = database.checklistDao()
 
         val remote = fetchRemote(col)
         for (doc in remote.documents) {
@@ -612,23 +608,27 @@ class FirestoreSyncManager(
                 )
             }
         }
+
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        val local = dao.getAllChecklistsSync()
+        for (c in local) {
+            val map = hashMapOf<String, Any?>(
+                "id" to c.id,
+                "title" to c.title,
+                "folderId" to c.folderId,
+                "isFavorite" to c.isFavorite,
+                "itemsJson" to c.itemsJson,
+                "ratingMode" to c.ratingMode,
+                "ratingLabelsJson" to c.ratingLabelsJson,
+                "createdAt" to c.createdAt,
+                "updatedAt" to c.updatedAt
+            )
+            pushIfChanged(col.document(c.id), map)
+        }
     }
 
     private suspend fun syncSurveys(userDoc: com.google.firebase.firestore.DocumentReference) {
         val col = userDoc.collection("surveys")
-        val localSurveys = database.surveyDao().getAllSurveysSync()
-
-        for (s in localSurveys) {
-            val map = hashMapOf<String, Any?>(
-                "id" to s.id,
-                "name" to s.name,
-                "description" to s.description,
-                "frequency" to s.frequency,
-                "createdAt" to s.createdAt,
-                "updatedAt" to s.updatedAt
-            )
-            pushIfChanged(col.document(s.id), map)
-        }
 
         val remoteSurveys = fetchRemote(col)
         for (doc in remoteSurveys.documents) {
@@ -647,21 +647,25 @@ class FirestoreSyncManager(
                 database.surveyDao().insertSurvey(newSurvey)
             }
         }
+
+        val localSurveys = database.surveyDao().getAllSurveysSync()
+
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (s in localSurveys) {
+            val map = hashMapOf<String, Any?>(
+                "id" to s.id,
+                "name" to s.name,
+                "description" to s.description,
+                "frequency" to s.frequency,
+                "createdAt" to s.createdAt,
+                "updatedAt" to s.updatedAt
+            )
+            pushIfChanged(col.document(s.id), map)
+        }
     }
 
     private suspend fun syncSurveyQuestions(userDoc: com.google.firebase.firestore.DocumentReference) {
         val col = userDoc.collection("survey_questions")
-        val localQuestions = database.surveyDao().getAllQuestionsSync()
-
-        for (q in localQuestions) {
-            val map = hashMapOf(
-                "id" to q.id,
-                "surveyId" to q.surveyId,
-                "questionOrder" to q.questionOrder,
-                "questionText" to q.questionText
-            )
-            pushIfChanged(col.document(q.id), map)
-        }
 
         val remoteQuestions = fetchRemote(col)
         val questionsToInsert = mutableListOf<SurveyQuestionEntity>()
@@ -682,23 +686,23 @@ class FirestoreSyncManager(
         if (questionsToInsert.isNotEmpty()) {
             database.surveyDao().insertQuestions(questionsToInsert)
         }
+
+        val localQuestions = database.surveyDao().getAllQuestionsSync()
+
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (q in localQuestions) {
+            val map = hashMapOf(
+                "id" to q.id,
+                "surveyId" to q.surveyId,
+                "questionOrder" to q.questionOrder,
+                "questionText" to q.questionText
+            )
+            pushIfChanged(col.document(q.id), map)
+        }
     }
 
     private suspend fun syncSurveyResponses(userDoc: com.google.firebase.firestore.DocumentReference) {
         val col = userDoc.collection("survey_responses")
-        val localResponses = database.surveyDao().getAllResponsesSync()
-
-        for (r in localResponses) {
-            val map = hashMapOf(
-                "id" to r.id,
-                "surveyId" to r.surveyId,
-                "occurrenceNumber" to r.occurrenceNumber,
-                "occurrenceDate" to r.occurrenceDate,
-                "createdAt" to r.createdAt,
-                "updatedAt" to r.updatedAt
-            )
-            pushIfChanged(col.document(r.id), map)
-        }
 
         val remoteResponses = fetchRemote(col)
         for (doc in remoteResponses.documents) {
@@ -730,21 +734,26 @@ class FirestoreSyncManager(
                 )
             }
         }
+
+        val localResponses = database.surveyDao().getAllResponsesSync()
+
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (r in localResponses) {
+            val map = hashMapOf(
+                "id" to r.id,
+                "surveyId" to r.surveyId,
+                "occurrenceNumber" to r.occurrenceNumber,
+                "occurrenceDate" to r.occurrenceDate,
+                "createdAt" to r.createdAt,
+                "updatedAt" to r.updatedAt
+            )
+            pushIfChanged(col.document(r.id), map)
+        }
     }
 
     private suspend fun syncSurveyAnswers(userDoc: com.google.firebase.firestore.DocumentReference) {
         val col = userDoc.collection("survey_answers")
         val localAnswers = database.surveyDao().getAllAnswersSync()
-
-        for (a in localAnswers) {
-            val map = hashMapOf(
-                "id" to a.id,
-                "responseId" to a.responseId,
-                "questionId" to a.questionId,
-                "answerText" to a.answerText
-            )
-            pushIfChanged(col.document(a.id), map)
-        }
 
         val remoteAnswers = fetchRemote(col)
         val answersToInsert = mutableListOf<SurveyAnswerEntity>()
@@ -785,6 +794,18 @@ class FirestoreSyncManager(
         if (answersToInsert.isNotEmpty()) {
             database.surveyDao().insertAnswers(answersToInsert)
         }
+
+
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (a in localAnswers) {
+            val map = hashMapOf(
+                "id" to a.id,
+                "responseId" to a.responseId,
+                "questionId" to a.questionId,
+                "answerText" to a.answerText
+            )
+            pushIfChanged(col.document(a.id), map)
+        }
     }
 
 
@@ -794,23 +815,11 @@ class FirestoreSyncManager(
         val col = userDoc.collection("goal_plans")
         val dao = database.goalDao()
 
-        for (p in dao.getAllPlansSync()) {
-            pushIfChanged(
-                col.document(p.id),
-                hashMapOf<String, Any?>(
-                    "id" to p.id,
-                    "title" to p.title,
-                    "totalWeeks" to p.totalWeeks,
-                    "startDate" to p.startDate,
-                    "createdAt" to p.createdAt,
-                    "updatedAt" to p.updatedAt
-                )
-            )
-        }
-
-        val remote = fetchRemoteFromServer(col) ?: return
+        val pulledAt = System.currentTimeMillis()
+        // Pull first, then push: a newer cloud copy must never be overwritten by an older local one.
+        val remote = fetchRemoteFromServer(col)
         val remoteIds = HashSet<String>()
-        for (doc in remote) {
+        for (doc in remote ?: emptyList()) {
             val id = doc.getString("id") ?: doc.id
             remoteIds.add(id)
             val remoteUpdatedAt = doc.getLong("updatedAt") ?: 0L
@@ -829,10 +838,26 @@ class FirestoreSyncManager(
             }
         }
 
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (p in dao.getAllPlansSync()) {
+            pushIfChanged(
+                col.document(p.id),
+                hashMapOf<String, Any?>(
+                    "id" to p.id,
+                    "title" to p.title,
+                    "totalWeeks" to p.totalWeeks,
+                    "startDate" to p.startDate,
+                    "createdAt" to p.createdAt,
+                    "updatedAt" to p.updatedAt
+                )
+            )
+        }
+
         // Plans deleted on another device: remove them here too (with their tasks and checks).
-        // Everything local was pushed above, so a plan missing from the cloud was deleted there.
+        // Only plans that already existed when the snapshot was taken can be missing from it, so a
+        // plan created during this sync is never deleted by mistake.
         for (local in dao.getAllPlansSync()) {
-            if (local.id !in remoteIds) {
+            if (local.id !in remoteIds && remote != null && local.createdAt < pulledAt) {
                 dao.deleteChecksForPlan(local.id)
                 dao.deleteTasksForPlan(local.id)
                 dao.deletePlan(local.id)
@@ -844,23 +869,11 @@ class FirestoreSyncManager(
         val col = userDoc.collection("goal_tasks")
         val dao = database.goalDao()
 
-        for (t in dao.getAllTasksSync()) {
-            pushIfChanged(
-                col.document(t.id),
-                hashMapOf<String, Any?>(
-                    "id" to t.id,
-                    "planId" to t.planId,
-                    "weekNumber" to t.weekNumber,
-                    "title" to t.title,
-                    "days" to t.days,
-                    "createdAt" to t.createdAt
-                )
-            )
-        }
-
-        val remote = fetchRemoteFromServer(col) ?: return
+        val pulledAt = System.currentTimeMillis()
+        // Pull first, then push: a newer cloud copy must never be overwritten by an older local one.
+        val remote = fetchRemoteFromServer(col)
         val remoteIds = HashSet<String>()
-        for (doc in remote) {
+        for (doc in remote ?: emptyList()) {
             val id = doc.getString("id") ?: doc.id
             val planId = doc.getString("planId") ?: continue
             // Orphan (its plan no longer exists): don't resurrect it, clean it from the cloud
@@ -887,9 +900,24 @@ class FirestoreSyncManager(
             }
         }
 
-        // Tasks deleted on another device
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (t in dao.getAllTasksSync()) {
+            pushIfChanged(
+                col.document(t.id),
+                hashMapOf<String, Any?>(
+                    "id" to t.id,
+                    "planId" to t.planId,
+                    "weekNumber" to t.weekNumber,
+                    "title" to t.title,
+                    "days" to t.days,
+                    "createdAt" to t.createdAt
+                )
+            )
+        }
+
+        // Tasks deleted on another device: only rows from before the snapshot can be missing from it.
         for (local in dao.getAllTasksSync()) {
-            if (local.id !in remoteIds) {
+            if (local.id !in remoteIds && remote != null && local.createdAt < pulledAt) {
                 dao.deleteChecksForTask(local.id)
                 dao.deleteTask(local.id)
             }
@@ -900,21 +928,11 @@ class FirestoreSyncManager(
         val col = userDoc.collection("goal_checks")
         val dao = database.goalDao()
 
-        for (c in dao.getAllChecksSync()) {
-            pushIfChanged(
-                col.document("${c.taskId}__${c.dayOffset}"),
-                hashMapOf<String, Any?>(
-                    "taskId" to c.taskId,
-                    "dayOffset" to c.dayOffset,
-                    "completedAt" to c.completedAt
-                )
-            )
-        }
-
-        val remote = fetchRemoteFromServer(col) ?: return
+        val pulledAt = System.currentTimeMillis()
+        val remote = fetchRemoteFromServer(col)
         val remoteKeys = HashSet<String>()
         val toInsert = mutableListOf<GoalCheckEntity>()
-        for (doc in remote) {
+        for (doc in remote ?: emptyList()) {
             val taskId = doc.getString("taskId") ?: continue
             val dayOffset = doc.getLong("dayOffset")?.toInt() ?: continue
             // Orphan (its task no longer exists): don't resurrect it, clean it from the cloud
@@ -933,9 +951,21 @@ class FirestoreSyncManager(
         }
         if (toInsert.isNotEmpty()) dao.insertChecks(toInsert)
 
-        // Checks that were un-ticked on another device
+        // Push after the merge, so an older local copy never overwrites a newer cloud one.
+        for (c in dao.getAllChecksSync()) {
+            pushIfChanged(
+                col.document("${c.taskId}__${c.dayOffset}"),
+                hashMapOf<String, Any?>(
+                    "taskId" to c.taskId,
+                    "dayOffset" to c.dayOffset,
+                    "completedAt" to c.completedAt
+                )
+            )
+        }
+
+        // Checks that were un-ticked on another device (again, only rows older than the snapshot).
         for (local in dao.getAllChecksSync()) {
-            if ("${local.taskId}|${local.dayOffset}" !in remoteKeys) {
+            if ("${local.taskId}|${local.dayOffset}" !in remoteKeys && remote != null && local.completedAt < pulledAt) {
                 dao.deleteCheck(local.taskId, local.dayOffset)
             }
         }
@@ -943,6 +973,6 @@ class FirestoreSyncManager(
 
     companion object {
         /** Full pull from the cloud at most this often (unless the user taps Sync manually). */
-        private const val PULL_INTERVAL_MS = 6 * 60 * 60 * 1000L
+        private const val PULL_INTERVAL_MS = 60 * 60 * 1000L
     }
 }
