@@ -1,7 +1,11 @@
 package com.example.ui.timer
 
-import android.os.SystemClock
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,9 +69,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.TimerSessionEntity
-import com.example.service.TimerForegroundService
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -117,69 +121,44 @@ fun TimerScreen(
 
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showTypeForm by rememberSaveable { mutableStateOf(false) }
-    // Name of the active session type, or null while idle.
-    // The session state is held by the ViewModel (and mirrored in the foreground notification),
-    // so navigating away or backgrounding the app keeps the timer running.
-    var activeTypeName by viewModel.activeTypeNameState
-    var goalMinutes by viewModel.goalMinutesState
-    var sessionStartedAt by viewModel.sessionStartedAtState
-    var isRunning by viewModel.isRunningState
-    // Time accumulated before the current run segment, plus the segment's start (elapsedRealtime).
-    var accumulatedMs by viewModel.accumulatedMsState
-    var segmentStartMs by viewModel.segmentStartMsState
-    var elapsedMs by viewModel.elapsedMsState
-    val timerContext = LocalContext.current
+    // The session is owned by the manager (and written to storage on every change), so leaving
+    // this tab, closing the app or the process being killed never ends or resets it.
+    val session by viewModel.session.collectAsState()
+    val activeType = session?.let { current ->
+        SessionType.values().firstOrNull { it.name == current.typeName }
+    }
+    var elapsedMs by remember {
+        mutableLongStateOf(session?.elapsedMs(System.currentTimeMillis()) ?: 0L)
+    }
 
-    val activeType = activeTypeName?.let { name -> SessionType.values().firstOrNull { it.name == name } }
-
-    BackHandler(enabled = showHistory) { showHistory = false }
-
-    LaunchedEffect(isRunning, segmentStartMs) {
-        while (isRunning) {
-            elapsedMs = accumulatedMs + (SystemClock.elapsedRealtime() - segmentStartMs)
+    // Wall clock, not elapsedRealtime: the number is right whether this screen was here or not,
+    // and it keeps counting while the user is on another tab.
+    LaunchedEffect(session) {
+        val current = session
+        elapsedMs = current?.elapsedMs(System.currentTimeMillis()) ?: 0L
+        while (current != null && current.isRunning) {
+            elapsedMs = current.elapsedMs(System.currentTimeMillis())
             delay(250)
         }
     }
 
-    fun startSession(type: SessionType, goalMin: Int) {
-        activeTypeName = type.name
-        goalMinutes = goalMin.toLong()
-        sessionStartedAt = System.currentTimeMillis()
-        accumulatedMs = 0L
-        elapsedMs = 0L
-        segmentStartMs = SystemClock.elapsedRealtime()
-        isRunning = true
-        TimerForegroundService.start(timerContext, type.name, goalMin.toLong(), 0L)
-    }
+    val timerContext = LocalContext.current
 
-    fun pause() {
-        accumulatedMs += SystemClock.elapsedRealtime() - segmentStartMs
-        elapsedMs = accumulatedMs
-        isRunning = false
-        TimerForegroundService.pause(timerContext, activeTypeName.orEmpty(), goalMinutes, elapsedMs)
-    }
-
-    fun resume() {
-        segmentStartMs = SystemClock.elapsedRealtime()
-        isRunning = true
-        TimerForegroundService.resume(timerContext, activeTypeName.orEmpty(), goalMinutes, accumulatedMs)
-    }
-
-    fun finish() {
-        val total = if (isRunning) {
-            accumulatedMs + (SystemClock.elapsedRealtime() - segmentStartMs)
-        } else accumulatedMs
-        val type = activeType
-        // Ignore accidental sessions shorter than one second.
-        if (type != null && total >= 1000L) {
-            viewModel.saveSession(type, goalMinutes.toInt(), total, sessionStartedAt)
+    // Android 13+ shows the ongoing session notification only with this permission.
+    val notificationPermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+    val askForNotificationPermission: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                timerContext,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        isRunning = false
-        activeTypeName = null
-        accumulatedMs = 0L
-        elapsedMs = 0L
-        TimerForegroundService.stop(timerContext)
     }
+
+    BackHandler(enabled = showHistory) { showHistory = false }
 
     if (showHistory) {
         SessionHistoryScreen(
@@ -223,11 +202,11 @@ fun TimerScreen(
                     RunningContent(
                         type = activeType,
                         elapsedMs = elapsedMs,
-                        goalMinutes = goalMinutes.toInt(),
-                        isRunning = isRunning,
+                        goalMinutes = session?.goalMinutes ?: 0,
+                        isRunning = session?.isRunning == true,
                         isArabic = isArabic,
-                        onPauseResume = { if (isRunning) pause() else resume() },
-                        onFinish = { finish() }
+                        onPauseResume = { viewModel.togglePause() },
+                        onFinish = { viewModel.finish() }
                     )
                 }
             }
@@ -240,7 +219,8 @@ fun TimerScreen(
             onDismiss = { showTypeForm = false },
             onConfirm = { type, goalMin ->
                 showTypeForm = false
-                startSession(type, goalMin)
+                askForNotificationPermission()
+                viewModel.start(type, goalMin)
             }
         )
     }

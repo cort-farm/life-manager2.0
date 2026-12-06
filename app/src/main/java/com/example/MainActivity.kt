@@ -27,6 +27,8 @@ class MainActivity : ComponentActivity() {
         try {
             com.example.data.AppContainer.initialize(applicationContext)
             com.example.data.AppContainer.requestSyncOnForeground(applicationContext)
+            // A focus session that was running when the app closed comes back with its notification.
+            com.example.data.AppContainer.timerSessionManager.restore()
             lifecycleScope.launch(Dispatchers.IO) {
                 com.example.notification.TaskNotificationScheduler.rescheduleAll(applicationContext)
             }
