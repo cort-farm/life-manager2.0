@@ -76,7 +76,8 @@ fun GoalWeekScreen(
 
     val today = DateTimeUtils.getTodayStartOfDay()
     val ended = week.status == WeekStatus.ENDED
-    val canEdit = week.status == WeekStatus.ACTIVE || (week.status == WeekStatus.LOCKED && week.number == 1)
+    // Editable until the first day is ticked, even for a week whose dates already passed.
+    val canEdit = GoalProgress.canEditWeek(week.status, week.doneSlots > 0)
 
     Column(modifier = Modifier.fillMaxSize()) {
         GoalsHeader(
