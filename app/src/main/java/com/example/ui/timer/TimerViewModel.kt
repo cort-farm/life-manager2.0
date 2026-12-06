@@ -1,5 +1,7 @@
 package com.example.ui.timer
 
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppContainer
@@ -16,6 +18,16 @@ import java.util.UUID
 class TimerViewModel(
     private val dao: TimerSessionDao = AppContainer.timerSessionDao
 ) : ViewModel() {
+
+    // The running session lives here, not in the screen, so leaving the timer tab or sending the
+    // app to the background no longer loses it. TimerForegroundService keeps the process alive.
+    val activeTypeNameState = mutableStateOf<String?>(null)
+    val goalMinutesState = mutableLongStateOf(0L)
+    val sessionStartedAtState = mutableLongStateOf(0L)
+    val isRunningState = mutableStateOf(false)
+    val accumulatedMsState = mutableLongStateOf(0L)
+    val segmentStartMsState = mutableLongStateOf(0L)
+    val elapsedMsState = mutableLongStateOf(0L)
 
     val sessions: StateFlow<List<TimerSessionEntity>> = dao.getAllSessions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

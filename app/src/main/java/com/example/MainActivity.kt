@@ -27,6 +27,9 @@ class MainActivity : ComponentActivity() {
         try {
             com.example.data.AppContainer.initialize(applicationContext)
             com.example.data.AppContainer.requestSyncOnForeground(applicationContext)
+            lifecycleScope.launch(Dispatchers.IO) {
+                com.example.notification.TaskNotificationScheduler.rescheduleAll(applicationContext)
+            }
         } catch (_: Exception) {}
     }
 

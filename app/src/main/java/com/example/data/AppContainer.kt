@@ -8,6 +8,9 @@ import com.example.data.local.TimerSessionDao
 import com.example.sync.FirestoreSyncManager
 import com.example.sync.SyncPreferences
 import com.example.sync.SyncWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object AppContainer {
     @Volatile
@@ -103,6 +106,13 @@ object AppContainer {
                             )
                         ) {
                             override fun onInvalidated(tables: Set<String>) {
+                                // A task may have gained, changed or lost its due time.
+                                if (tables.contains("tasks")) {
+                                    CoroutineScope(Dispatchers.IO).launch {
+                                        com.example.notification.TaskNotificationScheduler
+                                            .rescheduleAll(appContext)
+                                    }
+                                }
                                 val auth = _authManager ?: return
                                 val sync = _syncManager ?: return
                                 if (!auth.isUserSignedIn) return

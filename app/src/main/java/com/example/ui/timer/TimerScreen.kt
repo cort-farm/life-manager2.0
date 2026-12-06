@@ -57,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.TimerSessionEntity
+import com.example.service.TimerForegroundService
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -116,14 +118,17 @@ fun TimerScreen(
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var showTypeForm by rememberSaveable { mutableStateOf(false) }
     // Name of the active session type, or null while idle.
-    var activeTypeName by rememberSaveable { mutableStateOf<String?>(null) }
-    var goalMinutes by rememberSaveable { mutableLongStateOf(0L) }
-    var sessionStartedAt by rememberSaveable { mutableLongStateOf(0L) }
-    var isRunning by rememberSaveable { mutableStateOf(false) }
+    // The session state is held by the ViewModel (and mirrored in the foreground notification),
+    // so navigating away or backgrounding the app keeps the timer running.
+    var activeTypeName by viewModel.activeTypeNameState
+    var goalMinutes by viewModel.goalMinutesState
+    var sessionStartedAt by viewModel.sessionStartedAtState
+    var isRunning by viewModel.isRunningState
     // Time accumulated before the current run segment, plus the segment's start (elapsedRealtime).
-    var accumulatedMs by rememberSaveable { mutableLongStateOf(0L) }
-    var segmentStartMs by rememberSaveable { mutableLongStateOf(0L) }
-    var elapsedMs by rememberSaveable { mutableLongStateOf(0L) }
+    var accumulatedMs by viewModel.accumulatedMsState
+    var segmentStartMs by viewModel.segmentStartMsState
+    var elapsedMs by viewModel.elapsedMsState
+    val timerContext = LocalContext.current
 
     val activeType = activeTypeName?.let { name -> SessionType.values().firstOrNull { it.name == name } }
 
@@ -144,17 +149,20 @@ fun TimerScreen(
         elapsedMs = 0L
         segmentStartMs = SystemClock.elapsedRealtime()
         isRunning = true
+        TimerForegroundService.start(timerContext, type.name, goalMin.toLong(), 0L)
     }
 
     fun pause() {
         accumulatedMs += SystemClock.elapsedRealtime() - segmentStartMs
         elapsedMs = accumulatedMs
         isRunning = false
+        TimerForegroundService.pause(timerContext, activeTypeName.orEmpty(), goalMinutes, elapsedMs)
     }
 
     fun resume() {
         segmentStartMs = SystemClock.elapsedRealtime()
         isRunning = true
+        TimerForegroundService.resume(timerContext, activeTypeName.orEmpty(), goalMinutes, accumulatedMs)
     }
 
     fun finish() {
@@ -170,6 +178,7 @@ fun TimerScreen(
         activeTypeName = null
         accumulatedMs = 0L
         elapsedMs = 0L
+        TimerForegroundService.stop(timerContext)
     }
 
     if (showHistory) {
