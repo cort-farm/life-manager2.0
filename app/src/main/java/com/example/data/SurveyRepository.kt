@@ -13,6 +13,9 @@ interface SurveyRepository {
 
     fun getQuestionsForSurvey(surveyId: String): Flow<List<SurveyQuestion>>
     fun getResponsesForSurvey(surveyId: String): Flow<List<SurveyResponse>>
+
+    /** Latest answer date per survey id, so the list can show which surveys are due. */
+    fun getLastResponseDates(): Flow<Map<String, Long>>
     suspend fun getResponseById(responseId: String): SurveyResponse?
     suspend fun saveNewResponse(surveyId: String, answers: Map<String, String>): SurveyResponse
     suspend fun updateResponse(responseId: String, answers: Map<String, String>)
@@ -49,6 +52,11 @@ class InMemorySurveyRepository : SurveyRepository {
 
     override fun getResponsesForSurvey(surveyId: String): Flow<List<SurveyResponse>> =
         kotlinx.coroutines.flow.flowOf(responses.filter { it.surveyId == surveyId }.sortedBy { it.occurrenceNumber })
+
+    override fun getLastResponseDates(): Flow<Map<String, Long>> =
+        kotlinx.coroutines.flow.flowOf(
+            responses.groupBy { it.surveyId }.mapValues { entry -> entry.value.maxOf { it.occurrenceDate } }
+        )
 
     override suspend fun getResponseById(responseId: String): SurveyResponse? =
         responses.find { it.id == responseId }

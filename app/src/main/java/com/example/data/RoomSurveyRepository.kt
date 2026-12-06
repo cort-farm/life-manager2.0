@@ -82,6 +82,11 @@ class RoomSurveyRepository(
         }
     }
 
+    override fun getLastResponseDates(): Flow<Map<String, Long>> =
+        surveyDao.observeLastResponseDates().map { rows ->
+            rows.mapNotNull { row -> row.lastResponseAt?.let { row.surveyId to it } }.toMap()
+        }
+
     override fun getResponsesForSurvey(surveyId: String): Flow<List<SurveyResponse>> {
         // Observe responses AND answers: answers are written after the response row,
         // so watching only the responses table showed incomplete answers.

@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -41,6 +42,7 @@ fun SurveyCard(
     survey: Survey,
     isArabic: Boolean,
     onClick: () -> Unit,
+    isDue: Boolean = false,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -130,6 +132,16 @@ fun SurveyCard(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
                     contentColor = MaterialTheme.colorScheme.secondary
                 )
+
+                // Due again: the repetition now decides when the survey comes back.
+                if (isDue) {
+                    BadgeChip(
+                        icon = Icons.Default.NotificationsActive,
+                        text = if (isArabic) "مستحق الآن" else "Due now",
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                }
             }
         }
     }

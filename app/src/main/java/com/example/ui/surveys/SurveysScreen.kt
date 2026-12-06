@@ -202,6 +202,7 @@ fun SurveysScreen(
                                 SurveyCard(
                                     survey = survey,
                                     isArabic = isArabic,
+                                    isDue = survey.id in uiState.dueSurveyIds,
                                     onClick = { viewModel.openSurvey(survey.id) },
                                     onDelete = { surveyToDelete = survey }
                                 )
