@@ -16,7 +16,5 @@
 local.properties
 .env
 
-# Local build secrets: kept on disk for the build, never committed.
-app/google-services.json
-*.keystore
+# Release keys are never committed. The debug key is the standard Android one and stays tracked.
 *.jks

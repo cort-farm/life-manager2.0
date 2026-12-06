@@ -1,18 +1,8 @@
-# Files that are not in git
+# Files that stay in git
 
-Two files are needed by the build and are no longer tracked. They live on the machine that builds the app.
+`app/google-services.json` and `debug.keystore` are tracked on purpose. The APK is built by GitHub Actions and downloaded from there, so a clean runner has to find both files in the checkout.
 
-| File | Where it comes from |
-| --- | --- |
-| `app/google-services.json` | Firebase console -> Project settings -> your Android app -> download `google-services.json`. The build stops at the google-services task without it. |
-| `debug.keystore` | The debug signing key, read from the repo root by `app/build.gradle.kts`. If it is missing, recreate it: |
+- `debug.keystore` is the standard Android debug signing key (alias `androiddebugkey`, password `android`). It is not a secret: it signs debug builds only, and anyone can generate an identical one. `app/build.gradle.kts` reads it from the repo root.
+- `app/google-services.json` holds the Firebase client configuration, including a client API key. A Firebase client API key identifies the project and is public by design; it is protected by the Firestore rules and by the app's package name and signing certificate, not by being hidden. It is not a server key and must never be used as one.
 
-```
-keytool -genkeypair -v -keystore debug.keystore -storepass android -keypass android \
-  -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
-  -dname "CN=Android Debug,O=Android,C=US"
-```
-
-Release signing needs no committed key: it reads `KEYSTORE_PATH`, `STORE_PASSWORD` and `KEY_PASSWORD` from the environment.
-
-Both files are still present in older commits. If that matters for the Firebase config, rotate it in the console.
+Release signing needs no committed key: it reads `KEYSTORE_PATH`, `STORE_PASSWORD` and `KEY_PASSWORD` from the environment. Real release keys, service-account JSON and any server-side Firebase credentials must never be committed, which is why `*.jks` is ignored.
