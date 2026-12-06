@@ -103,6 +103,7 @@ fun GoalsScreen(
                         isArabic = isArabic,
                         onBack = { viewModel.back() },
                         onToggle = { taskId, offset -> viewModel.toggleCheck(taskId, offset) },
+                        onEditTask = { taskId, title, days -> viewModel.updateTask(taskId, title, days) },
                         onDeleteTask = { taskId -> viewModel.deleteTask(taskId) },
                         onAddTasks = { viewModel.navigate(GoalsRoute.AddTasks(plan.id, week.number)) }
                     )

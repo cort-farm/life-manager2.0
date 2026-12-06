@@ -73,6 +73,10 @@ class GoalsViewModel(
         }
     }
 
+    fun updateTask(taskId: String, title: String, days: Set<Int>) {
+        viewModelScope.launch { repository.updateTask(taskId, title, days) }
+    }
+
     fun deleteTask(taskId: String) {
         viewModelScope.launch { repository.deleteTask(taskId) }
     }

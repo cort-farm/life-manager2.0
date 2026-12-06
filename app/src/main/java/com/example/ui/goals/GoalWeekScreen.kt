@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -67,12 +69,14 @@ fun GoalWeekScreen(
     isArabic: Boolean,
     onBack: () -> Unit,
     onToggle: (taskId: String, dayOffset: Int) -> Unit,
+    onEditTask: (taskId: String, title: String, days: Set<Int>) -> Unit,
     onDeleteTask: (taskId: String) -> Unit,
     onAddTasks: () -> Unit
 ) {
     BackHandler(onBack = onBack)
 
     var taskToDelete by remember { mutableStateOf<GoalTask?>(null) }
+    var taskToEdit by remember { mutableStateOf<GoalTask?>(null) }
 
     val today = DateTimeUtils.getTodayStartOfDay()
     val ended = week.status == WeekStatus.ENDED
@@ -120,6 +124,7 @@ fun GoalWeekScreen(
                     isArabic = isArabic,
                     canDelete = canEdit,
                     onToggle = { offset -> onToggle(task.id, offset) },
+                    onEdit = { taskToEdit = task },
                     onDelete = { taskToDelete = task }
                 )
             }
@@ -147,6 +152,19 @@ fun GoalWeekScreen(
                 }
             }
         }
+    }
+
+    taskToEdit?.let { task ->
+        EditGoalDialog(
+            task = task,
+            weekStart = week.startDate,
+            isArabic = isArabic,
+            onDismiss = { taskToEdit = null },
+            onSave = { title, days ->
+                onEditTask(task.id, title, days)
+                taskToEdit = null
+            }
+        )
     }
 
     taskToDelete?.let { task ->
@@ -245,6 +263,7 @@ private fun TaskCard(
     isArabic: Boolean,
     canDelete: Boolean,
     onToggle: (dayOffset: Int) -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     Card(
@@ -268,6 +287,13 @@ private fun TaskCard(
                     )
                 }
                 if (canDelete) {
+                    IconButton(onClick = onEdit) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = if (isArabic) "تعديل" else "Edit",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     IconButton(onClick = onDelete) {
                         Icon(
                             imageVector = Icons.Filled.DeleteOutline,
@@ -306,6 +332,81 @@ private fun TaskCard(
             }
         }
     }
+}
+
+/** Rename a goal and move it to other days of the week it belongs to. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditGoalDialog(
+    task: GoalTask,
+    weekStart: Long,
+    isArabic: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (title: String, days: Set<Int>) -> Unit
+) {
+    var title by remember(task.id) { mutableStateOf(task.title) }
+    var days by remember(task.id) { mutableStateOf(task.days.toSet()) }
+    val canSave = title.isNotBlank() && days.isNotEmpty()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isArabic) "تعديل الهدف" else "Edit goal") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(if (isArabic) "الهدف" else "Goal") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = if (isArabic) "أيام الهدف" else "Days",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (offset in 0..6) {
+                        val label = GoalProgress.weekdayName(
+                            GoalProgress.calendarDayOfWeek(weekStart, offset),
+                            isArabic
+                        )
+                        GoalChip(
+                            text = label,
+                            selected = offset in days,
+                            onClick = {
+                                days = if (offset in days) days - offset else days + offset
+                            }
+                        )
+                    }
+                }
+                if (days.isEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = if (isArabic) "اختر يوماً واحداً على الأقل" else "Pick at least one day",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(title, days) }, enabled = canSave) {
+                Text(if (isArabic) "حفظ" else "Save")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isArabic) "إلغاء" else "Cancel")
+            }
+        }
+    )
 }
 
 @Composable

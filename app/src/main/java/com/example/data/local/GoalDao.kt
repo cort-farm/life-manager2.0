@@ -39,6 +39,9 @@ interface GoalDao {
     @Query("DELETE FROM goal_tasks WHERE id = :taskId")
     suspend fun deleteTask(taskId: String)
 
+    @Query("UPDATE goal_tasks SET title = :title, days = :days WHERE id = :taskId")
+    suspend fun updateTask(taskId: String, title: String, days: String)
+
     @Query("DELETE FROM goal_checks WHERE taskId IN (SELECT id FROM goal_tasks WHERE planId = :planId)")
     suspend fun deleteChecksForPlan(planId: String)
 

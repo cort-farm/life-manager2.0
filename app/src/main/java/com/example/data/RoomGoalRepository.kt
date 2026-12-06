@@ -106,6 +106,21 @@ class RoomGoalRepository(
         goalDao.insertTasks(tasks.map { it.toEntity(planId, weekNumber, now) })
     }
 
+    override suspend fun updateTask(taskId: String, title: String, days: Set<Int>) {
+        val newTitle = title.trim()
+        val newDays = days.filter { it in 0..6 }.distinct().sorted()
+        if (newTitle.isEmpty() || newDays.isEmpty()) return
+        val existing = goalDao.getTaskById(taskId) ?: return
+        // A day the goal no longer runs on loses its tick, here and in the cloud copy.
+        existing.parseDays().filter { it !in newDays }.forEach { offset ->
+            if (goalDao.isChecked(taskId, offset)) {
+                goalDao.deleteCheck(taskId, offset)
+                tombstoneCheck(taskId, offset)
+            }
+        }
+        goalDao.updateTask(taskId, newTitle, newDays.joinToString(","))
+    }
+
     override suspend fun deleteTask(taskId: String) {
         // Remember the deletions so the cloud copies are removed on the next sync
         goalDao.getChecksForTaskSync(taskId).forEach { tombstoneCheck(it.taskId, it.dayOffset) }
