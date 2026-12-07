@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -72,7 +73,8 @@ fun FolderChipsRow(
                     selected = currentFolder == null && !showOnlyFavorites,
                     onClick = onSelectGeneral,
                     label = { Text(if (isArabic) "عام" else "General") },
-                    colors = chipColors
+                    colors = chipColors,
+                    shape = CircleShape
                 )
             }
 
@@ -90,6 +92,7 @@ fun FolderChipsRow(
                         )
                     },
                     colors = chipColors,
+                    shape = CircleShape,
                     modifier = Modifier.testTag("favorites_filter_chip")
                 )
             }
@@ -114,6 +117,7 @@ fun FolderChipsRow(
                         )
                     },
                     colors = chipColors,
+                    shape = CircleShape,
                     modifier = Modifier.testTag("folder_chip_${folder.id}")
                 )
             }
