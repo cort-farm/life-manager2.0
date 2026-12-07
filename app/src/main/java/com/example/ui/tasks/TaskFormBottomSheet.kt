@@ -23,6 +23,8 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
@@ -45,11 +47,14 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -112,6 +117,13 @@ fun TaskFormBottomSheet(
     var category by remember { mutableStateOf(taskToEdit?.category ?: if (isArabic) "عمل" else "Work") }
 
     var showDatePickerDialog by remember { mutableStateOf(false) }
+    // Notes, repeat and the reminder are the long tail: folded away so the
+    // common task is a title, a date and a priority.
+    var showMore by remember { mutableStateOf(taskToEdit != null) }
+    val titleFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (taskToEdit == null) runCatching { titleFocus.requestFocus() }
+    }
     var titleError by remember { mutableStateOf(false) }
 
     var recurrenceType by remember { mutableStateOf(taskToEdit?.recurrenceType ?: RecurrenceType.NONE) }
@@ -200,13 +212,37 @@ fun TaskFormBottomSheet(
                 } else null,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRequester(titleFocus)
                     .testTag("task_title_input"),
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp)
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
+            TextButton(
+                onClick = { showMore = !showMore },
+                modifier = Modifier.testTag("task_more_options")
+            ) {
+                Icon(
+                    imageVector = if (showMore) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.size(4.dp))
+                Text(
+                    text = if (showMore) {
+                        if (isArabic) "خيارات أقل" else "Fewer options"
+                    } else {
+                        if (isArabic) "وصف، تكرار، تنبيه" else "Notes, repeat, reminder"
+                    },
+                    fontSize = 13.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            if (showMore) {
             // Description input
             OutlinedTextField(
                 value = description,
@@ -221,6 +257,7 @@ fun TaskFormBottomSheet(
             )
 
             Spacer(modifier = Modifier.height(18.dp))
+            }
 
             // Date Selection with Quick Options
             Text(
@@ -310,6 +347,7 @@ fun TaskFormBottomSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
+            if (showMore) {
             // Repeat Selector
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -469,6 +507,7 @@ fun TaskFormBottomSheet(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
+            }
 
             // Priority Selector
             Text(
