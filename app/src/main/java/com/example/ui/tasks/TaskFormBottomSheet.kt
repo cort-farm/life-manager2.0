@@ -120,6 +120,8 @@ fun TaskFormBottomSheet(
     // Notes, repeat and the reminder are the long tail: folded away so the
     // common task is a title, a date and a priority.
     var showMore by remember { mutableStateOf(taskToEdit != null) }
+    // Done on the keyboard followed by Save can arrive twice; the first one wins.
+    var submitting by remember { mutableStateOf(false) }
     val titleFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         if (taskToEdit == null) runCatching { titleFocus.requestFocus() }
@@ -579,11 +581,13 @@ fun TaskFormBottomSheet(
             // Action Button
             Button(
                 onClick = {
+                    if (submitting) return@Button
                     if (title.isBlank()) {
                         titleError = true
                     } else if (recurrenceType == RecurrenceType.CUSTOM && customDays.isEmpty()) {
                         daysError = true
                     } else {
+                        submitting = true
                         onSubmit(
                             title,
                             description,
@@ -597,6 +601,7 @@ fun TaskFormBottomSheet(
                         onDismiss()
                     }
                 },
+                enabled = !submitting,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)

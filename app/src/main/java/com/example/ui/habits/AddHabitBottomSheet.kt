@@ -88,6 +88,7 @@ fun AddHabitBottomSheet(
     var name by remember { mutableStateOf(initialHabit?.name ?: "") }
     var description by remember { mutableStateOf(initialHabit?.description ?: "") }
     var isEveryDay by remember { mutableStateOf(initialHabit?.isEveryDay ?: true) }
+    var submitting by remember { mutableStateOf(false) }
 
     // Calendar.SUNDAY(1) to Calendar.SATURDAY(7)
     var selectedDays by remember {
@@ -501,6 +502,7 @@ fun AddHabitBottomSheet(
             // Submit Button
             Button(
                 onClick = {
+                    if (submitting) return@Button
                     if (name.isBlank()) {
                         nameError = true
                     } else if (habitTimeGroup(scheduledTime) == HabitTimeGroup.UNSCHEDULED) {
@@ -508,6 +510,7 @@ fun AddHabitBottomSheet(
                     } else if (notificationEnabled && DateTimeUtils.normalizeHourMinute(notificationTime) == null) {
                         reminderError = true
                     } else {
+                        submitting = true
                         val effectiveDays = if (isEveryDay) {
                             setOf(1, 2, 3, 4, 5, 6, 7)
                         } else {
