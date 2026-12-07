@@ -702,10 +702,20 @@ private fun parseHours(text: String): Double? {
 }
 
 private fun formatHours(minutes: Int, isArabic: Boolean): String {
-    val hours = minutes / 60.0
-    val text = if (minutes % 60 == 0) (minutes / 60).toString()
-    else "%.1f".format(Locale.US, hours).trimEnd('0').trimEnd('.')
-    return text + if (isArabic) " ساعة" else " h"
+    val whole = minutes % 60 == 0
+    val text = if (whole) (minutes / 60).toString()
+    else "%.1f".format(Locale.US, minutes / 60.0).trimEnd('0').trimEnd('.')
+    if (!isArabic) return "$text h"
+    // Arabic counts hours differently by number: 1 ساعة, 2 ساعتان (dual, no
+    // numeral), 3-10 ساعات, 11 and up back to ساعة.
+    val n = minutes / 60
+    return when {
+        !whole -> "$text ساعة"
+        n == 1 -> "ساعة"
+        n == 2 -> "ساعتان"
+        n in 3..10 -> "$text ساعات"
+        else -> "$text ساعة"
+    }
 }
 
 private fun formatDuration(ms: Long, isArabic: Boolean): String {
