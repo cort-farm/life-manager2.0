@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -65,6 +67,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.AppCard
+import com.example.ui.components.ProgressLine
+import com.example.ui.theme.Space
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -141,13 +146,13 @@ fun HabitsScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 shape = CircleShape,
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(56.dp)
                     .testTag("add_habit_fab")
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = if (isArabic) "إضافة عادة" else "Add Habit",
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
         }
@@ -157,121 +162,77 @@ fun HabitsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Header Progress Card (only shown when user has habits)
+            // Progress and filters. The old version stacked a tinted banner with
+            // a percentage pill and two separate chip rows above the list, which
+            // pushed the habits themselves below the fold.
             if (uiState.habits.isNotEmpty()) {
                 val scheduledTodayCount = uiState.habits.count { it.isScheduledToday }
                 val progress = if (scheduledTodayCount > 0) {
                     uiState.completedTodayCount.toFloat() / scheduledTodayCount
                 } else 0f
 
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                    )
+                AppCard(
+                    modifier = Modifier.padding(horizontal = Space.screen),
+                    contentPadding = PaddingValues(horizontal = Space.card, vertical = Space.md)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = if (isArabic) "العادات اليومية" else "Today's Habits",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = if (isArabic) {
-                                        "${uiState.completedTodayCount} من $scheduledTodayCount عادات مكتملة اليوم"
-                                    } else {
-                                        "${uiState.completedTodayCount} of $scheduledTodayCount completed today"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            // Percentage badge
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.primary
-                            ) {
-                                Text(
-                                    text = "${(progress * 100).toInt()}%",
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(2.dp)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
-                    }
+                    ProgressLine(
+                        title = if (isArabic) "عادات اليوم" else "Today's habits",
+                        supporting = if (isArabic) {
+                            "${uiState.completedTodayCount} من $scheduledTodayCount · ${(progress * 100).toInt()}%"
+                        } else {
+                            "${uiState.completedTodayCount} of $scheduledTodayCount · ${(progress * 100).toInt()}%"
+                        },
+                        progress = progress
+                    )
                 }
             }
 
             if (uiState.hasAnyHabits) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = Space.screen, vertical = Space.md),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
                     FilterChip(
                         selected = !showAllHabits,
                         onClick = { showAllHabits = false },
-                        label = { Text(if (isArabic) "اليوم" else "Today") }
+                        label = { Text(if (isArabic) "اليوم" else "Today") },
+                        shape = CircleShape
                     )
                     FilterChip(
                         selected = showAllHabits,
                         onClick = { showAllHabits = true },
                         label = { Text(if (isArabic) "كل العادات" else "All habits") },
+                        shape = CircleShape,
                         modifier = Modifier.testTag("all_habits_filter")
                     )
-                }
-            }
-            if (uiState.hasAnyHabits) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
                     FilterChip(
                         selected = !showAllPeriods,
                         onClick = { showAllPeriods = false },
-                        label = { Text(if (localHour < 16) {
-                            if (isArabic) "الصباح الآن" else "Morning now"
-                        } else {
-                            if (isArabic) "المساء الآن" else "Evening now"
-                        }) },
+                        label = {
+                            Text(
+                                if (localHour < 16) {
+                                    if (isArabic) "صباح" else "Morning"
+                                } else {
+                                    if (isArabic) "مساء" else "Evening"
+                                }
+                            )
+                        },
+                        shape = CircleShape,
                         modifier = Modifier.testTag("current_period_filter")
                     )
                     FilterChip(
                         selected = showAllPeriods,
                         onClick = { showAllPeriods = true },
-                        label = { Text(if (isArabic) "إظهار كل الفترات" else "Show all periods") },
+                        label = { Text(if (isArabic) "كل الفترات" else "All periods") },
+                        shape = CircleShape,
                         modifier = Modifier.testTag("all_periods_filter")
                     )
                 }
             }
+
             // Habits List or Empty State
             if (visibleHabits.isEmpty() && habitsForDay.isNotEmpty()) {
                 EmptyStateView(

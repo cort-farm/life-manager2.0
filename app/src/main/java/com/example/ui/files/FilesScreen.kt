@@ -604,13 +604,13 @@ fun FilesScreen(
                     text = when {
                         currentDir == null && category != null ->
                             category!!.let { if (isArabic) it.nameAr else it.nameEn }
-                        currentDir == null -> if (isArabic) "الملفات" else "Files"
+                        currentDir == null -> if (isArabic) "مساحة الهاتف" else "Phone storage"
                         baseFolderOf(currentDir) != null ->
                             baseFolderOf(currentDir)!!.let { if (isArabic) it.nameAr else it.nameEn }
                         else -> currentDir.name
                     },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier

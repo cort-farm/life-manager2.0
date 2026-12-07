@@ -46,7 +46,7 @@ fun GoalsHeader(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
-    Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+    Surface(color = MaterialTheme.colorScheme.background, tonalElevation = 0.dp) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

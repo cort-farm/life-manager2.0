@@ -162,11 +162,6 @@ private fun PlansList(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            GoalsHeader(
-                title = if (isArabic) "الأهداف" else "Goals",
-                subtitle = if (isArabic) "خطط أسبوعية لتحقيق أهدافك" else "Weekly plans to reach your goals"
-            )
-
             if (plans.isEmpty()) {
                 EmptyStateView(
                     icon = Icons.Filled.Flag,

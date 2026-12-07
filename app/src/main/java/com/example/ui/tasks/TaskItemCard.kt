@@ -64,6 +64,7 @@ import com.example.model.RecurrenceType
 import com.example.model.Task
 import com.example.model.TaskPriority
 import com.example.ui.components.BadgeChip
+import com.example.ui.theme.AppTheme
 import com.example.util.DateTimeUtils
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -106,7 +107,7 @@ fun TaskItemCard(
     val isOverdue = !task.isCompleted && DateTimeUtils.isPast(task.dueDate)
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = when {
                 isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
@@ -115,8 +116,12 @@ fun TaskItemCard(
                 else -> MaterialTheme.colorScheme.surface
             }
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (task.isCompleted) 0.dp else 2.dp),
-        border = if (isSelected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = if (isSelected) {
+            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, AppTheme.accents.cardBorder)
+        },
         modifier = modifier
             .fillMaxWidth()
             .testTag("task_item_${task.id}")

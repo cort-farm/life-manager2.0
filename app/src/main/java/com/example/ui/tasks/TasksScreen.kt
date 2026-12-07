@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AssignmentTurnedIn
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -37,7 +38,9 @@ import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -74,6 +77,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.Task
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.AppCard
+import com.example.ui.components.ProgressLine
+import com.example.ui.theme.Sizes
+import com.example.ui.theme.Space
 import com.example.util.DateTimeUtils
 import kotlinx.coroutines.launch
 
@@ -154,128 +161,69 @@ fun TasksScreen(
                     onDelete = { showBulkDeleteDialog = true }
                 )
             } else {
-                // Daily Progress Banner Card (Prominent Today's Tasks Summary)
                 val progress = if (uiState.todayTotalCount > 0) {
                     uiState.todayCompletedCount.toFloat() / uiState.todayTotalCount
                 } else 0f
 
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                    )
+                AppCard(
+                    modifier = Modifier.padding(horizontal = Space.screen),
+                    contentPadding = PaddingValues(horizontal = Space.card, vertical = Space.md)
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Today,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = if (isArabic) "إنجاز مهام اليوم" else "Today's Task Progress",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = if (isArabic) {
-                                        "${uiState.todayCompletedCount} من ${uiState.todayTotalCount} مهام مكتملة (${DateTimeUtils.formatShortDate(DateTimeUtils.getTodayStartOfDay(), true)})"
-                                    } else {
-                                        "${uiState.todayCompletedCount} of ${uiState.todayTotalCount} completed (${DateTimeUtils.formatShortDate(DateTimeUtils.getTodayStartOfDay(), false)})"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-
-                            // Percentage badge
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.primary
-                            ) {
-                                Text(
-                                    text = "${(progress * 100).toInt()}%",
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(8.dp)
-                                .clip(RoundedCornerShape(4.dp)),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surfaceVariant
-                        )
-                    }
+                    ProgressLine(
+                        title = if (isArabic) "مهام اليوم" else "Today's tasks",
+                        supporting = if (isArabic) {
+                            "${uiState.todayCompletedCount} من ${uiState.todayTotalCount} · ${(progress * 100).toInt()}%"
+                        } else {
+                            "${uiState.todayCompletedCount} of ${uiState.todayTotalCount} · ${(progress * 100).toInt()}%"
+                        },
+                        progress = progress
+                    )
                 }
 
-                // Filter Chips Row (Today / All)
+                // Filters: one scrolling row, same chip shape as every other screen.
                 LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = Space.screen, vertical = Space.md),
+                    horizontalArrangement = Arrangement.spacedBy(Space.sm)
                 ) {
                     items(TaskFilter.values()) { filter ->
                         val selected = uiState.selectedFilter == filter
                         FilterChip(
                             selected = selected,
                             onClick = { viewModel.setFilter(filter) },
-                            label = {
-                                Text(
-                                    text = if (isArabic) filter.titleAr else filter.titleEn,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
+                            label = { Text(if (isArabic) filter.titleAr else filter.titleEn) },
+                            shape = CircleShape,
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primary,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
                                 containerColor = MaterialTheme.colorScheme.surface
                             ),
-                            shape = RoundedCornerShape(20.dp),
                             modifier = Modifier.testTag("filter_chip_${filter.name.lowercase()}")
                         )
                     }
                 }
 
-                // Bulk import: opens the Copy (prompt) and Paste pages
-                OutlinedButton(
-                    onClick = { showImportSheet = true },
+                // Import is a secondary action, so it sits as a quiet text button
+                // instead of a full-width outlined button above the list.
+                Row(
                     modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 2.dp)
-                        .testTag("import_tasks_button")
+                        .fillMaxWidth()
+                        .padding(horizontal = Space.screen),
+                    horizontalArrangement = Arrangement.End
                 ) {
-                    Text(if (isArabic) "استيراد مهام (نسخ / لصق)" else "Import tasks (Copy / Paste)")
+                    TextButton(
+                        onClick = { showImportSheet = true },
+                        modifier = Modifier.testTag("import_tasks_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ContentPaste,
+                            contentDescription = null,
+                            modifier = Modifier.size(Sizes.iconSmall)
+                        )
+                        Spacer(modifier = Modifier.width(Space.xs))
+                        Text(if (isArabic) "استيراد مهام" else "Import tasks")
+                    }
                 }
-
-                Spacer(modifier = Modifier.height(4.dp))
             }
 
             // Task Content: Grouped List or Filtered List

@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.Habit
 import com.example.ui.components.BadgeChip
+import com.example.ui.theme.AppTheme
 import com.example.util.DateTimeUtils
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -100,7 +101,7 @@ fun HabitItemCard(
     }
 
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = if (habit.isCompletedToday) {
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
@@ -108,7 +109,8 @@ fun HabitItemCard(
                 MaterialTheme.colorScheme.surface
             }
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (habit.isCompletedToday) 1.dp else 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, AppTheme.accents.cardBorder),
         modifier = modifier
             .fillMaxWidth()
             .testTag("habit_card_${habit.id}")

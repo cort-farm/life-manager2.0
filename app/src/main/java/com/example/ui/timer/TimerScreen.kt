@@ -177,14 +177,9 @@ fun TimerScreen(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = if (isArabic) "المؤقت" else "Timer",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
                 TextButton(
                     onClick = { showHistory = true },
                     modifier = Modifier.testTag("timer_history_button")

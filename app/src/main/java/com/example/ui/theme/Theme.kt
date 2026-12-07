@@ -10,14 +10,17 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 private val DarkColorScheme = darkColorScheme(
     primary = PrimaryDark,
     onPrimary = OnPrimaryDark,
-    primaryContainer = PrimaryContainerLightDark,
-    onPrimaryContainer = OnPrimaryContainerLightDark,
+    primaryContainer = PrimaryContainerDark,
+    onPrimaryContainer = OnPrimaryContainerDark,
     secondary = SecondaryDark,
     onSecondary = OnSecondaryDark,
     secondaryContainer = SecondaryContainerDark,
@@ -33,7 +36,11 @@ private val DarkColorScheme = darkColorScheme(
     surfaceVariant = SurfaceVariantDark,
     onSurfaceVariant = OnSurfaceVariantDark,
     outline = OutlineDark,
-    outlineVariant = OutlineVariantDark
+    outlineVariant = OutlineVariantDark,
+    error = ErrorDark,
+    onError = OnErrorDark,
+    errorContainer = ErrorContainerDark,
+    onErrorContainer = OnErrorContainerDark
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -56,20 +63,72 @@ private val LightColorScheme = lightColorScheme(
     surfaceVariant = SurfaceVariantLight,
     onSurfaceVariant = OnSurfaceVariantLight,
     outline = OutlineLight,
-    outlineVariant = OutlineVariantLight
+    outlineVariant = OutlineVariantLight,
+    error = ErrorLight,
+    onError = OnErrorLight,
+    errorContainer = ErrorContainerLight,
+    onErrorContainer = OnErrorContainerLight
 )
 
+/**
+ * One radius family. Cards 16, inner blocks 12, sheets and dialogs 24.
+ * Nothing in the app uses a radius outside these three.
+ */
 private val AppShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(16.dp),   // cards
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    extraLarge = RoundedCornerShape(24.dp)
 )
+
+/** Semantic accents that are not part of the Material colour scheme. */
+data class AccentColors(
+    val success: Color,
+    val successSoft: Color,
+    val warning: Color,
+    val warningSoft: Color,
+    val danger: Color,
+    val dangerSoft: Color,
+    val primarySoft: Color,
+    val streak: Color,
+    /** Cards are bordered, not shadowed, so a screen reads as one sheet. */
+    val cardBorder: Color,
+    val cardBackground: Color
+)
+
+private val LightAccents = AccentColors(
+    success = SuccessGreen,
+    successSoft = SuccessSoftLight,
+    warning = WarningAmber,
+    warningSoft = WarningSoftLight,
+    danger = DangerRed,
+    dangerSoft = DangerSoftLight,
+    primarySoft = PrimarySoftLight,
+    streak = StreakFlame,
+    cardBorder = OutlineVariantLight,
+    cardBackground = SurfaceLight
+)
+
+private val DarkAccents = AccentColors(
+    success = SuccessGreen,
+    successSoft = SuccessSoftDark,
+    warning = WarningAmber,
+    warningSoft = WarningSoftDark,
+    danger = DangerDark,
+    dangerSoft = DangerSoftDark,
+    primarySoft = PrimarySoftDark,
+    streak = StreakFlame,
+    cardBorder = OutlineVariantDark,
+    cardBackground = SurfaceDark
+)
+
+val LocalAccents = staticCompositionLocalOf { LightAccents }
 
 @Composable
 fun MyApplicationTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = false, // keep false so the brand blue palette is always used
+    dynamicColor: Boolean = false, // the brand palette is the identity; never take the wallpaper's
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
@@ -81,10 +140,18 @@ fun MyApplicationTheme(
         else -> LightColorScheme
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        shapes = AppShapes,
-        content = content
-    )
+    CompositionLocalProvider(LocalAccents provides if (darkTheme) DarkAccents else LightAccents) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            shapes = AppShapes,
+            content = content
+        )
+    }
+}
+
+/** Shorthand used across screens: `val accents = AppTheme.accents`. */
+object AppTheme {
+    val accents: AccentColors
+        @Composable get() = LocalAccents.current
 }
