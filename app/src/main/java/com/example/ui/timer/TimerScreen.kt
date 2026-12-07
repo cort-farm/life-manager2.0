@@ -701,7 +701,7 @@ private fun parseHours(text: String): Double? {
     return normalized.toDoubleOrNull()
 }
 
-private fun formatHours(minutes: Int, isArabic: Boolean): String {
+internal fun formatHours(minutes: Int, isArabic: Boolean): String {
     val whole = minutes % 60 == 0
     val text = if (whole) (minutes / 60).toString()
     else "%.1f".format(Locale.US, minutes / 60.0).trimEnd('0').trimEnd('.')
