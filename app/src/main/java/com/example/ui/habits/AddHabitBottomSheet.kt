@@ -241,6 +241,23 @@ fun AddHabitBottomSheet(
             ) {
                 Text(scheduledTime ?: if (isArabic) "اختر الوقت" else "Choose time")
             }
+            // Two taps cover almost every habit; the picker above is still there
+            // for an exact time. Setting a time is what puts the habit in a
+            // group on the home screen, so this is the important choice.
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "08:00" to (if (isArabic) "صباحًا" else "Morning"),
+                    "20:00" to (if (isArabic) "مساءً" else "Evening")
+                ).forEach { (value, label) ->
+                    FilterChip(
+                        selected = scheduledTime == value,
+                        onClick = { scheduledTime = value; timeError = false },
+                        label = { Text(label, fontSize = 13.sp) },
+                        modifier = Modifier.testTag("habit_time_preset_$value")
+                    )
+                }
+            }
             Text(
                 text = when (habitTimeGroup(scheduledTime)) {
                     HabitTimeGroup.MORNING -> if (isArabic) "صباحًا: قبل ٤:٠٠ مساءً" else "Morning: before 4:00 PM"
