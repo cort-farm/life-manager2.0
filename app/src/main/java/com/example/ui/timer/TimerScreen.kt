@@ -444,6 +444,24 @@ private fun SessionTypeDialog(
                     },
                     modifier = Modifier.fillMaxWidth().testTag("session_goal_hours")
                 )
+                Spacer(Modifier.height(8.dp))
+                // The common goals are one tap. These write the same decimal text the
+                // field already holds, so nothing about how the goal is read changes.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        "0.5" to (if (isArabic) "٣٠ د" else "30m"),
+                        "1" to (if (isArabic) "ساعة" else "1h"),
+                        "1.5" to (if (isArabic) "١.٥ س" else "1.5h"),
+                        "2" to (if (isArabic) "ساعتان" else "2h")
+                    ).forEach { (value, label) ->
+                        FilterChip(
+                            selected = goalText == value,
+                            onClick = { goalText = value },
+                            label = { Text(label, fontSize = 13.sp) },
+                            modifier = Modifier.testTag("goal_preset_$value")
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
