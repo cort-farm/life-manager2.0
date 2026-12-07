@@ -158,6 +158,14 @@ fun TimerScreen(
         }
     }
 
+    // A focus session is watched, not interacted with: keep the screen on while
+    // it runs, and let it sleep again the moment it is paused or finished.
+    val timerView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(session?.isRunning) {
+        timerView.keepScreenOn = session?.isRunning == true
+        onDispose { timerView.keepScreenOn = false }
+    }
+
     BackHandler(enabled = showHistory) { showHistory = false }
 
     if (showHistory) {
@@ -293,6 +301,8 @@ private fun RunningContent(
             text = formatElapsed(elapsedMs),
             fontSize = 56.sp,
             fontWeight = FontWeight.Bold,
+            // Tabular figures so the digits do not jitter as the seconds tick.
+            style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.testTag("timer_display")
         )
@@ -302,13 +312,26 @@ private fun RunningContent(
         LinearProgressIndicator(
             progress = { progress },
             modifier = Modifier.fillMaxWidth(0.8f).height(8.dp),
+            color = if (isRunning) {
+                MaterialTheme.colorScheme.tertiary
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
             strokeCap = androidx.compose.ui.graphics.StrokeCap.Round
         )
         Spacer(Modifier.height(8.dp))
+        // What is left is more useful than a percentage: "1:12:05 left of 2 h".
         Text(
-            text = (if (isArabic) "الهدف: " else "Goal: ") + formatHours(goalMinutes, isArabic),
+            text = if (goalMinutes > 0) {
+                val left = (goalMinutes * 60_000L - elapsedMs).coerceAtLeast(0L)
+                (if (isArabic) "باقي " else "") + formatElapsed(left) +
+                    (if (isArabic) " من " else " left of ") + formatHours(goalMinutes, isArabic)
+            } else {
+                if (isArabic) "جلسة مفتوحة" else "Open session"
+            },
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("timer_goal_line")
         )
         if (goalMs > 0 && elapsedMs >= goalMs) {
             Text(
