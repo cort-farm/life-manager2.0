@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -149,8 +150,7 @@ fun AddHabitBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 32.dp)
-                .verticalScroll(rememberScrollState())
+                .imePadding()
         ) {
             // Header
             Row(
@@ -174,6 +174,15 @@ fun AddHabitBottomSheet(
                     )
                 }
             }
+
+            // The form scrolls; the primary action stays pinned under it so it
+            // is always one thumb-reach away and never hidden by the keyboard.
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+            ) {
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -468,7 +477,9 @@ fun AddHabitBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(28.dp))
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Submit Button
             Button(

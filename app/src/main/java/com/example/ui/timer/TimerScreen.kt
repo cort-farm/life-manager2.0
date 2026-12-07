@@ -542,13 +542,6 @@ private fun SessionHistoryScreen(
                 }
             }
         }
-        Text(
-            text = if (isArabic) "النسبة = الوقت المنجز ÷ مجموع أهداف الجلسات" else "Percent = time done ÷ total session goals",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-
         if (filtered.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Text(
