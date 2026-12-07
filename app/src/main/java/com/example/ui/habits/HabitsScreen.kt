@@ -282,7 +282,7 @@ fun HabitsScreen(
                                     text = when (group) {
                                         HabitTimeGroup.MORNING -> if (isArabic) "صباحًا · قبل ٤:٠٠ مساءً" else "Morning · before 4:00 PM"
                                         HabitTimeGroup.AFTERNOON_EVENING -> if (isArabic) "بعد الظهر / مساءً · من ٤:٠٠ مساءً" else "Afternoon / evening · from 4:00 PM"
-                                        HabitTimeGroup.UNSCHEDULED -> if (isArabic) "بدون وقت · عدّل العادة لتحديده" else "No time set · edit to choose a time"
+                                        HabitTimeGroup.UNSCHEDULED -> if (isArabic) "بدون وقت" else "No time set"
                                     },
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.primary,
