@@ -9,6 +9,7 @@ import com.example.model.SurveyFrequency
 import com.example.model.SurveyQuestion
 import com.example.model.SurveyResponse
 import com.example.util.SurveySchedule
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,36 +38,44 @@ class SurveysViewModel(
     private val _isCreatingSurvey = MutableStateFlow(false)
     private val _selectedResponseForEdit = MutableStateFlow<SurveyResponse?>(null)
 
-    val uiState: StateFlow<SurveysUiState> = combine(
+    /**
+     * The five sources that feed the list, gathered with the typed combine
+     * overload. An array-indexed combine with six sources let a Map and a List
+     * be cast the wrong way round, and the ClassCastException fired the moment
+     * the screen first collected the state, which closed the app on tapping
+     * Surveys. Typed parameters make that mistake a compile error.
+     */
+    private data class SurveyInputs(
+        val surveys: List<Survey>,
+        val lastAnswers: Map<String, Long>,
+        val responses: List<SurveyResponse>,
+        val currentSurveyId: String?,
+        val isCreating: Boolean
+    )
+
+    private val inputs: Flow<SurveyInputs> = combine(
         repository.getSurveys(),
         repository.getLastResponseDates(),
         _currentSurveyId.flatMapLatest { id ->
             if (id == null) flowOf(emptyList()) else repository.getResponsesForSurvey(id)
         },
         _currentSurveyId,
-        _isCreatingSurvey,
-        _selectedResponseForEdit
-    ) { values ->
-        // Six sources: combine() hands the values over as an array.
-        @Suppress("UNCHECKED_CAST")
-        val surveys = values[0] as List<Survey>
-        @Suppress("UNCHECKED_CAST")
-        val responses = values[1] as List<SurveyResponse>
-        val lastAnswers = values[2] as Map<String, Long>
-        val currentSurveyId = values[3] as String?
-        val isCreating = values[4] as Boolean
-        val responseForEdit = values[5] as SurveyResponse?
+        _isCreatingSurvey
+    ) { surveys, lastAnswers, responses, currentSurveyId, isCreating ->
+        SurveyInputs(surveys, lastAnswers, responses, currentSurveyId, isCreating)
+    }
 
+    val uiState: StateFlow<SurveysUiState> = combine(inputs, _selectedResponseForEdit) { source, responseForEdit ->
         val now = System.currentTimeMillis()
-        val due = surveys.filter { survey ->
-            SurveySchedule.isDue(survey.frequency, lastAnswers[survey.id], now)
+        val due = source.surveys.filter { survey ->
+            SurveySchedule.isDue(survey.frequency, source.lastAnswers[survey.id], now)
         }.map { it.id }.toSet()
 
         SurveysUiState(
-            surveys = surveys,
-            currentSurvey = surveys.find { it.id == currentSurveyId },
-            currentResponses = responses,
-            isCreatingSurvey = isCreating,
+            surveys = source.surveys,
+            currentSurvey = source.surveys.find { it.id == source.currentSurveyId },
+            currentResponses = source.responses,
+            isCreatingSurvey = source.isCreating,
             selectedResponseForEdit = responseForEdit,
             dueSurveyIds = due
         )
