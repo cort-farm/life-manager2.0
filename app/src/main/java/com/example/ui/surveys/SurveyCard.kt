@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.Survey
+import com.example.ui.components.AppCard
 import com.example.ui.components.BadgeChip
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -46,16 +47,9 @@ fun SurveyCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("survey_card_${survey.id}")
-            .clickable(onClick = onClick)
+    AppCard(
+        modifier = modifier.testTag("survey_card_${survey.id}"),
+        onClick = onClick
     ) {
         Column(
             modifier = Modifier

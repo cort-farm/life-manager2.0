@@ -38,7 +38,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.GoalPlan
 import com.example.model.WeekStatus
+import com.example.ui.components.AppCard
+import com.example.ui.components.ProgressLine
 import com.example.ui.components.EmptyStateView
+import com.example.ui.theme.Space
 import com.example.ui.theme.EmeraldSuccess
 
 /** Entry point of the Goals tab. Owns the small internal navigation (list → plan → week → add goals). */
@@ -207,47 +210,36 @@ private fun PlanCard(
         else -> if (isArabic) "تبدأ ${formatDayMonth(plan.startDate, true)}" else "Starts ${formatDayMonth(plan.startDate, false)}"
     }
 
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
+    AppCard(
+        modifier = Modifier.testTag("goal_plan_card_${plan.id}"),
+        onClick = onClick
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = plan.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "${plan.overallPercent}%",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (plan.isFinished) EmeraldSuccess else MaterialTheme.colorScheme.primary
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = if (isArabic) "$statusText · ${plan.totalWeeks} أسابيع" else "$statusText · ${plan.totalWeeks} weeks",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                text = plan.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            LinearProgressIndicator(
-                progress = { plan.overallPercent / 100f },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = if (plan.isFinished) EmeraldSuccess else MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            Text(
+                text = "${plan.overallPercent}%",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (plan.isFinished) EmeraldSuccess else MaterialTheme.colorScheme.primary
             )
         }
+        Spacer(modifier = Modifier.height(Space.xs))
+        Text(
+            text = if (isArabic) "$statusText · ${plan.totalWeeks} أسابيع" else "$statusText · ${plan.totalWeeks} weeks",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(Space.md))
+        ProgressLine(
+            title = if (isArabic) "التقدم" else "Progress",
+            supporting = "",
+            progress = plan.overallPercent / 100f,
+            accent = if (plan.isFinished) EmeraldSuccess else MaterialTheme.colorScheme.primary
+        )
     }
+
 }
