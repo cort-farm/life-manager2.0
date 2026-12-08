@@ -130,14 +130,20 @@ fun TimerScreen(
     var elapsedMs by remember {
         mutableLongStateOf(session?.elapsedMs(System.currentTimeMillis()) ?: 0L)
     }
+    var restMs by remember {
+        mutableLongStateOf(session?.restMs(System.currentTimeMillis()) ?: 0L)
+    }
 
-    // Wall clock, not elapsedRealtime: the number is right whether this screen was here or not,
-    // and it keeps counting while the user is on another tab.
+    // Wall clock, not elapsedRealtime: the numbers are right whether this screen was here or
+    // not, and they keep counting while the user is on another tab. Rest keeps counting while
+    // paused, which is the whole point of showing it.
     LaunchedEffect(session) {
         val current = session
         elapsedMs = current?.elapsedMs(System.currentTimeMillis()) ?: 0L
-        while (current != null && current.isRunning) {
+        restMs = current?.restMs(System.currentTimeMillis()) ?: 0L
+        while (current != null) {
             elapsedMs = current.elapsedMs(System.currentTimeMillis())
+            restMs = current.restMs(System.currentTimeMillis())
             delay(250)
         }
     }
@@ -205,6 +211,8 @@ fun TimerScreen(
                     RunningContent(
                         type = activeType,
                         elapsedMs = elapsedMs,
+                        restMs = restMs,
+                        pauseCount = session?.pauseCount ?: 0,
                         goalMinutes = session?.goalMinutes ?: 0,
                         isRunning = session?.isRunning == true,
                         isArabic = isArabic,
@@ -267,6 +275,8 @@ private fun IdleContent(isArabic: Boolean, onStart: () -> Unit) {
 private fun RunningContent(
     type: SessionType,
     elapsedMs: Long,
+    restMs: Long,
+    pauseCount: Int,
     goalMinutes: Int,
     isRunning: Boolean,
     isArabic: Boolean,
@@ -333,6 +343,18 @@ private fun RunningContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("timer_goal_line")
         )
+        // Rest is only worth a line once there has been some: it answers "how long was I away".
+        if (restMs > 0) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = (if (isArabic) "استراحة " else "Rest ") + formatElapsed(restMs) +
+                    "  ·  " + pauseLabel(pauseCount, isArabic),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.testTag("timer_rest_line")
+            )
+        }
+
         if (goalMs > 0 && elapsedMs >= goalMs) {
             Text(
                 text = if (isArabic) "🎉 تم تحقيق الهدف" else "🎉 Goal reached",
@@ -636,6 +658,20 @@ private fun SessionHistoryScreen(
                                         formatHours(session.goalMinutes, isArabic),
                                     style = MaterialTheme.typography.bodyMedium
                                 )
+                                // One line, three facts: how often he paused, how long he
+                                // rested, and the focus the session actually earned.
+                                if (session.pauseCount > 0 || session.restMs > 0) {
+                                    Text(
+                                        text = pauseLabel(session.pauseCount, isArabic) +
+                                            "  ·  " + (if (isArabic) "راحة " else "rest ") +
+                                            formatDuration(session.restMs, isArabic) +
+                                            "  ·  " + (if (isArabic) "تركيز " else "focus ") +
+                                            formatDuration(session.durationMs, isArabic),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("history_pauses_${session.id}")
+                                    )
+                                }
                                 if (reached) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Icon(
@@ -699,6 +735,18 @@ private fun parseHours(text: String): Double? {
         }
     }
     return normalized.toDoubleOrNull()
+}
+
+/** Arabic counts pauses like any counted noun: 1, the dual, 3-10, then the singular again. */
+private fun pauseLabel(count: Int, isArabic: Boolean): String {
+    if (!isArabic) return if (count == 1) "1 pause" else "$count pauses"
+    return when (count) {
+        0 -> "بلا توقفات"
+        1 -> "توقف واحد"
+        2 -> "توقفان"
+        in 3..10 -> "$count توقفات"
+        else -> "$count توقف"
+    }
 }
 
 internal fun formatHours(minutes: Int, isArabic: Boolean): String {

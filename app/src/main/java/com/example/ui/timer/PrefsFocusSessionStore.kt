@@ -17,12 +17,17 @@ class PrefsFocusSessionStore(context: Context) : FocusSessionStore {
         if (!prefs.getBoolean(KEY_ACTIVE, false)) return null
         val typeName = prefs.getString(KEY_TYPE, null) ?: return null
         val segmentStart = prefs.getLong(KEY_SEGMENT_START, 0L)
+        // Absent keys read as 0 / null, so a session saved by an older build still restores.
+        val restStart = prefs.getLong(KEY_REST_START, 0L)
         return FocusSession(
             typeName = typeName,
             goalMinutes = prefs.getInt(KEY_GOAL_MINUTES, 0),
             startedAt = prefs.getLong(KEY_STARTED_AT, 0L),
             accumulatedMs = prefs.getLong(KEY_ACCUMULATED_MS, 0L),
-            segmentStartedAt = if (segmentStart > 0L) segmentStart else null
+            segmentStartedAt = if (segmentStart > 0L) segmentStart else null,
+            accumulatedRestMs = prefs.getLong(KEY_ACCUMULATED_REST_MS, 0L),
+            restStartedAt = if (restStart > 0L) restStart else null,
+            pauseCount = prefs.getInt(KEY_PAUSE_COUNT, 0)
         )
     }
 
@@ -37,6 +42,9 @@ class PrefsFocusSessionStore(context: Context) : FocusSessionStore {
                 .putLong(KEY_STARTED_AT, session.startedAt)
                 .putLong(KEY_ACCUMULATED_MS, session.accumulatedMs)
                 .putLong(KEY_SEGMENT_START, session.segmentStartedAt ?: 0L)
+                .putLong(KEY_ACCUMULATED_REST_MS, session.accumulatedRestMs)
+                .putLong(KEY_REST_START, session.restStartedAt ?: 0L)
+                .putInt(KEY_PAUSE_COUNT, session.pauseCount)
         }
         editor.apply()
     }
@@ -49,5 +57,8 @@ class PrefsFocusSessionStore(context: Context) : FocusSessionStore {
         const val KEY_STARTED_AT = "started_at"
         const val KEY_ACCUMULATED_MS = "accumulated_ms"
         const val KEY_SEGMENT_START = "segment_start"
+        const val KEY_ACCUMULATED_REST_MS = "accumulated_rest_ms"
+        const val KEY_REST_START = "rest_start"
+        const val KEY_PAUSE_COUNT = "pause_count"
     }
 }

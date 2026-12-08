@@ -70,6 +70,9 @@ class FocusSessionTracker(
     /** Time focused so far, pauses excluded. */
     fun elapsedMs(): Long = session?.elapsedMs(clock()) ?: 0L
 
+    /** Time rested so far, including the pause still open. */
+    fun restMs(): Long = session?.restMs(clock()) ?: 0L
+
     private fun set(next: FocusSession?) {
         session = next
         store.write(next)
@@ -83,7 +86,10 @@ class FocusSessionTracker(
         return stored.copy(
             goalMinutes = stored.goalMinutes.coerceAtLeast(0),
             accumulatedMs = stored.accumulatedMs.coerceAtLeast(0L),
-            segmentStartedAt = stored.segmentStartedAt?.takeIf { it > 0L }
+            segmentStartedAt = stored.segmentStartedAt?.takeIf { it > 0L },
+            accumulatedRestMs = stored.accumulatedRestMs.coerceAtLeast(0L),
+            restStartedAt = stored.restStartedAt?.takeIf { it > 0L },
+            pauseCount = stored.pauseCount.coerceAtLeast(0)
         )
     }
 }

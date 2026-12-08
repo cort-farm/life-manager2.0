@@ -71,6 +71,9 @@ class TimerSessionManager(
     /** Ends the session from the notification, which is already shutting itself down. */
     fun finishFromNotification(): Boolean = endSession()
 
+    /** Time rested so far, including a pause that is still open. */
+    fun restMs(): Long = tracker.restMs()
+
     /** After the app comes back to the foreground: show the notification again if a session survived. */
     fun restore() {
         if (tracker.session != null) TimerForegroundService.update(appContext)
@@ -99,7 +102,9 @@ class TimerSessionManager(
                     goalMinutes = finished.goalMinutes,
                     durationMs = finished.durationMs,
                     startedAt = finished.startedAt,
-                    endedAt = System.currentTimeMillis()
+                    endedAt = System.currentTimeMillis(),
+                    restMs = finished.restMs,
+                    pauseCount = finished.pauseCount
                 )
             )
             celebrate(previousTotalMin, finished.durationMs)

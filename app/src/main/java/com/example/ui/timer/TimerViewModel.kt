@@ -39,6 +39,9 @@ class TimerViewModel(
         manager.resume()
     }
 
+    /** Rest so far, including a pause that is still open. */
+    fun restMs(): Long = manager.restMs()
+
     fun togglePause() {
         manager.togglePause()
     }
