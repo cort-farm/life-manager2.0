@@ -32,6 +32,8 @@ data class Task(
     val description: String = "",
     val dueDate: Long, // Real epoch milliseconds (start of day)
     val dueTime: String? = null, // Optional time string e.g. "09:30 AM" or "09:30 ص"
+    /** How long the task occupies the day, in minutes. The calendar timeline uses it. */
+    val durationMinutes: Int = 30,
     val isCompleted: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null,

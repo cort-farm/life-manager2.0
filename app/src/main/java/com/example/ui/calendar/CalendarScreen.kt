@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -50,6 +51,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.Task
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.example.ui.components.HairLine
 import com.example.ui.components.AppCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.tasks.TaskFormBottomSheet
@@ -91,7 +99,7 @@ fun CalendarScreen(
             isArabic = isArabic,
             onBack = { openDay = null },
             onToggle = { taskId -> viewModel.toggleTask(taskId) },
-            onAdd = { title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays ->
+            onAdd = { title, description, dueDate, dueTime, durationMinutes, priority, category, recurrenceType, recurrenceDays ->
                 viewModel.addTask(
                     title = title,
                     description = description,
@@ -100,7 +108,8 @@ fun CalendarScreen(
                     priority = priority,
                     category = category,
                     recurrenceType = recurrenceType,
-                    recurrenceDays = recurrenceDays
+                    recurrenceDays = recurrenceDays,
+                    durationMinutes = durationMinutes
                 )
             },
             modifier = modifier
@@ -276,7 +285,13 @@ private fun DayBox(
     }
 }
 
-/** One day on its own screen: its tasks, the add action, and a way back to the month. */
+/**
+ * One day on its own screen: the 24 hours of it, the tasks placed at their hours, the tasks
+ * without a time in a strip above, and a way back to the month.
+ *
+ * Tapping an empty hour adds a task starting there; the hour he taps is the time, so the sheet
+ * never asks for one.
+ */
 @Composable
 private fun CalendarDayScreen(
     day: Long,
@@ -285,26 +300,27 @@ private fun CalendarDayScreen(
     onBack: () -> Unit,
     onToggle: (String) -> Unit,
     onAdd: (
-        String, String, Long, String?, com.example.model.TaskPriority, String,
+        String, String, Long, String?, Int, com.example.model.TaskPriority, String,
         com.example.model.RecurrenceType, Set<Int>
     ) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var adding by remember { mutableStateOf(false) }
+    // null: closed. NO_TIME: add a task with no hour, into the strip. Anything else: that minute.
+    var addingAt by remember { mutableStateOf<Int?>(null) }
 
-    val ordered = remember(tasks) {
-        tasks.sortedWith(compareBy<Task>({ it.isCompleted }, { it.dueTime.orEmpty() }, { it.title }))
+    val doneCount = tasks.count { it.isCompleted }
+    val slots = remember(tasks) { TimelineLayout.place(tasks) }
+    val unscheduled = remember(tasks) {
+        TimelineLayout.unscheduled(tasks).sortedBy { it.isCompleted }
     }
-    val doneCount = ordered.count { it.isCompleted }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp)
             .testTag("calendar_day_screen")
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("calendar_day_back")) {
@@ -319,12 +335,12 @@ private fun CalendarDayScreen(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f)
             )
-            if (ordered.isNotEmpty()) {
+            if (tasks.isNotEmpty()) {
                 Text(
                     text = if (isArabic) {
-                        "تم $doneCount من ${ordered.size}"
+                        "تم $doneCount من ${tasks.size}"
                     } else {
-                        "$doneCount of ${ordered.size} done"
+                        "$doneCount of ${tasks.size} done"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -333,153 +349,211 @@ private fun CalendarDayScreen(
             }
         }
 
-        if (ordered.isEmpty()) {
-            Box(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isArabic) "لا توجد مهام في هذا اليوم" else "Nothing on this day yet",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("calendar_day_empty")
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f).testTag("calendar_day_list"),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 8.dp)
-            ) {
-                items(ordered, key = { it.id }) { task ->
-                    DayTaskRow(
-                        task = task,
-                        isArabic = isArabic,
-                        onToggle = { onToggle(task.id) }
-                    )
-                }
-            }
+        if (unscheduled.isNotEmpty()) {
+            UnscheduledStrip(tasks = unscheduled, isArabic = isArabic, onToggle = onToggle)
         }
 
+        DayTimeline(
+            slots = slots,
+            isArabic = isArabic,
+            onToggle = onToggle,
+            onTapHour = { hour -> addingAt = hour * 60 },
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        )
+
         Button(
-            onClick = { adding = true },
+            onClick = { addingAt = NO_TIME },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .padding(bottom = 4.dp)
+                .padding(horizontal = 16.dp)
                 .testTag("calendar_add_task"),
             shape = RoundedCornerShape(16.dp)
         ) {
             Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.size(8.dp))
             Text(
-                text = if (isArabic) "إضافة مهمة لهذا اليوم" else "Add a task to this day",
+                text = if (isArabic) "إضافة مهمة بدون وقت" else "Add a task without a time",
                 fontWeight = FontWeight.SemiBold
             )
         }
+        Spacer(Modifier.height(8.dp))
     }
 
-    if (adding) {
+    addingAt?.let { minutes ->
+        val time = if (minutes == NO_TIME) null else formatHourMinute(minutes)
         TaskFormBottomSheet(
             initialDueDate = day,
+            initialDueTime = time,
+            hideTimeField = true,
             isArabic = isArabic,
-            onDismiss = { adding = false },
+            onDismiss = { addingAt = null },
             onSubmit = { title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays ->
-                onAdd(title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays)
-                adding = false
+                onAdd(
+                    title, description, dueDate, dueTime,
+                    if (time == null) TimelineLayout.DEFAULT_DURATION_MINUTES else 60,
+                    priority, category, recurrenceType, recurrenceDays
+                )
+                addingAt = null
             }
         )
     }
 }
 
-/** A task on the day screen: a color stripe for its category, and a tap anywhere to toggle it. */
+private const val NO_TIME = -1
+
+/** "09:00" from minutes past midnight. */
+private fun formatHourMinute(minutes: Int): String {
+    val h = (minutes / 60).coerceIn(0, 23)
+    val m = (minutes % 60).coerceIn(0, 59)
+    return String.format(java.util.Locale.US, "%02d:%02d", h, m)
+}
+
+/** Tasks with no hour yet: a horizontal strip of colored chips above the timeline. */
 @Composable
-private fun DayTaskRow(
-    task: Task,
+private fun UnscheduledStrip(
+    tasks: List<Task>,
     isArabic: Boolean,
-    onToggle: () -> Unit
+    onToggle: (String) -> Unit
 ) {
-    AppCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("calendar_task_${task.id}"),
-        onClick = onToggle,
-        contentPadding = PaddingValues(0.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+        Text(
+            text = if (isArabic) "بدون وقت" else "No time yet",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
+                .testTag("calendar_unscheduled_label")
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.testTag("calendar_unscheduled_strip")
         ) {
-            Box(
-                modifier = Modifier
-                    .padding(start = 4.dp)
-                    .size(width = 4.dp, height = 40.dp)
-                    .background(
-                        color = CategoryColors.colorFor(task.category),
-                        shape = RoundedCornerShape(2.dp)
-                    )
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
+            items(tasks, key = { it.id }) { task ->
+                val color = CategoryColors.colorFor(task.category)
+                Row(
                     modifier = Modifier
-                        .size(24.dp)
-                        .background(
-                            color = if (task.isCompleted) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                Color.Transparent
-                            },
-                            shape = CircleShape
-                        )
-                        .then(
-                            if (task.isCompleted) {
-                                Modifier
-                            } else {
-                                Modifier.border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                            }
-                        ),
-                    contentAlignment = Alignment.Center
+                        .background(color.copy(alpha = if (task.isCompleted) 0.35f else 1f), RoundedCornerShape(10.dp))
+                        .clickable { onToggle(task.id) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("calendar_unscheduled_${task.id}"),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (task.isCompleted) {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.size(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = task.title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White,
                         textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
-                        color = if (task.isCompleted) {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 2,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val subtitle = listOfNotNull(
-                        task.dueTime?.takeIf { it.isNotBlank() },
-                        task.category.takeIf { it.isNotBlank() }
-                    ).joinToString("  ·  ")
-                    if (subtitle.isNotEmpty()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
             }
         }
+    }
+}
+
+/**
+ * The day as 24 hours. A task sits at its start hour and is as tall as its duration; tasks that
+ * overlap share the width instead of covering each other. Tapping an empty hour starts a task
+ * there.
+ */
+@Composable
+private fun DayTimeline(
+    slots: List<TimelineLayout.Slot>,
+    isArabic: Boolean,
+    onToggle: (String) -> Unit,
+    onTapHour: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val hourHeight = 46.dp
+    val totalHeight = hourHeight * TimelineLayout.HOURS_IN_DAY
+    val scroll = rememberScrollState()
+    // A day starts at midnight but nobody reads it there: open around the morning.
+    LaunchedEffect(Unit) {
+        scroll.scrollTo((7 * hourHeight.value).toInt().let { (it * 2.75f).toInt() })
+    }
+
+    Row(modifier = modifier) {
+        // Hour gutter: on the right in Arabic, on the left in English, because the row is RTL.
+        Column(modifier = Modifier.width(46.dp).verticalScroll(scroll)) {
+            repeat(TimelineLayout.HOURS_IN_DAY) { hour ->
+                Box(modifier = Modifier.height(hourHeight).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                    Text(
+                        text = formatHourMinute(hour * 60),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(scroll)
+                .testTag("calendar_timeline")
+        ) {
+            val gridWidth = maxWidth
+            Column(modifier = Modifier.fillMaxWidth().height(totalHeight)) {
+                repeat(TimelineLayout.HOURS_IN_DAY) { hour ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(hourHeight)
+                            .clickable { onTapHour(hour) }
+                    ) {
+                        HairLine()
+                    }
+                }
+            }
+
+            slots.forEach { slot ->
+                val columnWidth = gridWidth / slot.columns
+                val top = hourHeight * (slot.startMinutes / 60f)
+                val height = (hourHeight * (slot.durationMinutes / 60f)).coerceAtLeast(18.dp)
+                Box(
+                    modifier = Modifier
+                        .offset(x = columnWidth * slot.column, y = top)
+                        .width(columnWidth)
+                        .height(height)
+                        .padding(2.dp)
+                ) {
+                    TimelineBlock(slot = slot, onToggle = { onToggle(slot.task.id) })
+                }
+            }
+        }
+    }
+}
+
+/** A task on the timeline, carrying its category color across the whole card. */
+@Composable
+private fun TimelineBlock(
+    slot: TimelineLayout.Slot,
+    onToggle: () -> Unit
+) {
+    val color = CategoryColors.colorFor(slot.task.category)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                // A done task keeps its color as a wash with colored text: readable, still
+                // obviously the same task, and not a grey ghost.
+                color = if (slot.task.isCompleted) color.copy(alpha = 0.16f) else color,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .testTag("calendar_block_${slot.task.id}")
+    ) {
+        Text(
+            text = slot.task.title,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (slot.task.isCompleted) color else Color.White,
+            fontWeight = FontWeight.SemiBold,
+            textDecoration = if (slot.task.isCompleted) TextDecoration.LineThrough else null,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }

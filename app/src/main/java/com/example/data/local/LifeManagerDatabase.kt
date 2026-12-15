@@ -27,7 +27,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TimerSessionEntity::class,
         TrashItemEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = false
 )
 abstract class LifeManagerDatabase : RoomDatabase() {
@@ -345,6 +345,14 @@ abstract class LifeManagerDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // A task now knows how long it runs, so the day can be drawn as a timeline.
+                // Existing tasks keep their time and take the default half hour.
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `durationMinutes` INTEGER NOT NULL DEFAULT 30")
+            }
+        }
+
         fun getDatabase(context: Context): LifeManagerDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -352,7 +360,7 @@ abstract class LifeManagerDatabase : RoomDatabase() {
                     LifeManagerDatabase::class.java,
                     "life_manager.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
                     .build()
                 INSTANCE = instance
                 instance

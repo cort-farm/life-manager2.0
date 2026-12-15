@@ -295,7 +295,8 @@ class TasksViewModel(
         priority: TaskPriority,
         category: String,
         recurrenceType: RecurrenceType = RecurrenceType.NONE,
-        recurrenceDays: Set<Int> = emptySet()
+        recurrenceDays: Set<Int> = emptySet(),
+        durationMinutes: Int = 30
     ) {
         viewModelScope.launch {
             val days = TaskRecurrence.effectiveDays(recurrenceType, recurrenceDays, dueDate)
@@ -308,6 +309,7 @@ class TasksViewModel(
                 description = description.trim(),
                 dueDate = firstDate,
                 dueTime = dueTime?.trim().takeIf { !it.isNullOrBlank() },
+                durationMinutes = durationMinutes.coerceAtLeast(15),
                 priority = priority,
                 category = category.trim().ifBlank { "عام" },
                 recurrenceType = recurrenceType,

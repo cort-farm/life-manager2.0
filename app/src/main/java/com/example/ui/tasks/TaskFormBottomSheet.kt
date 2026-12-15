@@ -80,6 +80,10 @@ fun TaskFormBottomSheet(
     taskToEdit: Task? = null,
     /** A day already chosen before the sheet opens, so the calendar can add a task to that day. */
     initialDueDate: Long? = null,
+    /** An hour already chosen on the calendar's timeline, as "HH:mm". */
+    initialDueTime: String? = null,
+    /** The calendar sets the time by where he taps, so it does not ask for it again. */
+    hideTimeField: Boolean = false,
     isArabic: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (
@@ -117,7 +121,7 @@ fun TaskFormBottomSheet(
         )
     }
 
-    var dueTime by remember { mutableStateOf(taskToEdit?.dueTime ?: "") }
+    var dueTime by remember { mutableStateOf(taskToEdit?.dueTime ?: initialDueTime ?: "") }
     var priority by remember { mutableStateOf(taskToEdit?.priority ?: TaskPriority.MEDIUM) }
     var category by remember { mutableStateOf(taskToEdit?.category ?: if (isArabic) "عمل" else "Work") }
 
@@ -447,6 +451,7 @@ fun TaskFormBottomSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
 
+            if (!hideTimeField) {
             // Time Selection (Optional)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -514,6 +519,7 @@ fun TaskFormBottomSheet(
             }
 
             Spacer(modifier = Modifier.height(18.dp))
+            }
             }
 
             // Priority Selector

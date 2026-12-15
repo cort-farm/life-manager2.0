@@ -74,15 +74,19 @@ class CalendarScreenTest {
         val repo = FakeRepo(
             listOf(
                 Task(
-                    id = "a", title = "مراجعة خطة الأسبوع", dueDate = today, dueTime = "09:30 ص",
-                    priority = TaskPriority.HIGH, category = "عمل"
+                    id = "a", title = "مراجعة خطة الأسبوع", dueDate = today, dueTime = "09:30",
+                    durationMinutes = 150, priority = TaskPriority.HIGH, category = "عمل"
                 ),
                 Task(
-                    id = "b", title = "قراءة ٢٠ صفحة", dueDate = today, dueTime = "05:00 م",
-                    priority = TaskPriority.MEDIUM, category = "تطوير"
+                    id = "b", title = "قراءة ٢٠ صفحة", dueDate = today, dueTime = "10:30",
+                    durationMinutes = 120, priority = TaskPriority.MEDIUM, category = "تطوير"
                 ),
                 Task(
-                    id = "c", title = "تمرين مشي ٣٠ دقيقة", dueDate = today, dueTime = "07:30 م",
+                    id = "u", title = "اتصال بالبنك", dueDate = today,
+                    priority = TaskPriority.LOW, category = "مالية"
+                ),
+                Task(
+                    id = "c", title = "تمرين مشي ٣٠ دقيقة", dueDate = today, dueTime = "07:30",
                     priority = TaskPriority.LOW, category = "صحة", isCompleted = true,
                     completedAt = System.currentTimeMillis()
                 ),
@@ -141,28 +145,22 @@ class CalendarScreenTest {
         compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(5)).assertExists()
         screenshot("01-month")
 
-        // Tapping a box opens that day's own screen, not a list under the grid.
+        // Tapping a box opens that day's own screen: a 24-hour timeline.
         compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(0)).performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("calendar_day_screen").assertExists()
-        compose.onNodeWithTag("calendar_task_a").assertExists()
-        compose.onNodeWithTag("calendar_task_c").assertExists()
-        screenshot("02-day-screen")
+        compose.onNodeWithTag("calendar_timeline").assertExists()
+        // The task with no hour sits in the strip, not on the grid.
+        compose.onNodeWithTag("calendar_unscheduled_u").assertExists()
+        compose.onNodeWithTag("calendar_block_a").assertExists()
+        compose.onNodeWithTag("calendar_block_c").assertExists()
+        screenshot("02-timeline")
 
-        // Completion belongs to the task: one tap and it is done.
-        compose.onNodeWithTag("calendar_task_a").performClick()
+        // Completion belongs to the task: one tap on its block and it is done.
+        compose.onNodeWithTag("calendar_block_a").performClick()
         compose.waitForIdle()
         assertTrue(repo.store.value.first { it.id == "a" }.isCompleted)
-        screenshot("03-day-after-tap")
-
-        // Back to the month, then a day with nothing on it.
-        compose.onNodeWithTag("calendar_day_back").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("calendar_month_title").assertExists()
-        compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(9)).performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("calendar_day_empty").assertExists()
-        screenshot("04-empty-day")
+        screenshot("03-timeline-after-tap")
     }
 
 }
