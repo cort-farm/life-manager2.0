@@ -100,7 +100,7 @@ fun CalendarScreen(
             ) {
                 // RTL: the "back" chevron points the other way.
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                     contentDescription = if (isArabic) "الشهر السابق" else "Previous month"
                 )
             }
@@ -116,7 +116,7 @@ fun CalendarScreen(
                 modifier = Modifier.testTag("calendar_next_month")
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = if (isArabic) "الشهر القادم" else "Next month"
                 )
             }
@@ -179,7 +179,11 @@ fun CalendarScreen(
             )
             if (dayTasks.isNotEmpty()) {
                 Text(
-                    text = if (isArabic) "$doneCount / ${dayTasks.size}" else "$doneCount / ${dayTasks.size}",
+                    text = if (isArabic) {
+                        "تم $doneCount من ${dayTasks.size}"
+                    } else {
+                        "$doneCount of ${dayTasks.size} done"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("calendar_day_progress")

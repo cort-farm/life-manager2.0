@@ -1,0 +1,150 @@
+package com.example
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.LayoutDirection
+import com.example.data.TaskRepository
+import com.example.model.Task
+import com.example.model.TaskPriority
+import com.example.ui.calendar.CalendarScreen
+import com.example.ui.tasks.TasksViewModel
+import com.example.util.DateTimeUtils
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.util.Calendar
+
+/**
+ * The schedule tab, rendered for real at phone size and photographed, plus the two behaviours
+ * that matter: a day with tasks shows them, and a tap marks one done.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CalendarScreenTest {
+
+    @get:Rule val compose = createComposeRule()
+    private lateinit var contentView: View
+
+    private class FakeRepo(initial: List<Task>) : TaskRepository {
+        val store = MutableStateFlow(initial)
+        override fun getTasks() = store
+        override suspend fun addTask(task: Task) { store.value = store.value + task }
+        override suspend fun updateTask(task: Task) {
+            store.value = store.value.map { if (it.id == task.id) task else it }
+        }
+        override suspend fun deleteTask(taskId: String) {
+            store.value = store.value.filterNot { it.id == taskId }
+        }
+        override suspend fun toggleTaskCompletion(taskId: String) {
+            store.value = store.value.map {
+                if (it.id == taskId) {
+                    it.copy(isCompleted = !it.isCompleted, completedAt = System.currentTimeMillis())
+                } else {
+                    it
+                }
+            }
+        }
+    }
+
+    private fun dayOffset(days: Int): Long {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = DateTimeUtils.getTodayStartOfDay()
+            add(Calendar.DAY_OF_MONTH, days)
+        }
+        return cal.timeInMillis
+    }
+
+    private fun show(): FakeRepo {
+        val today = dayOffset(0)
+        val repo = FakeRepo(
+            listOf(
+                Task(
+                    id = "a", title = "مراجعة خطة الأسبوع", dueDate = today, dueTime = "09:30 ص",
+                    priority = TaskPriority.HIGH, category = "عمل"
+                ),
+                Task(
+                    id = "b", title = "قراءة ٢٠ صفحة", dueDate = today, dueTime = "05:00 م",
+                    priority = TaskPriority.MEDIUM, category = "تطوير"
+                ),
+                Task(
+                    id = "c", title = "تمرين مشي ٣٠ دقيقة", dueDate = today, dueTime = "07:30 م",
+                    priority = TaskPriority.LOW, category = "صحة", isCompleted = true,
+                    completedAt = System.currentTimeMillis()
+                ),
+                Task(id = "d", title = "مكالمة مع أحمد", dueDate = dayOffset(2), priority = TaskPriority.MEDIUM)
+            )
+        )
+        compose.setContent {
+            contentView = LocalView.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+                    // The screen itself has no background: the app's Scaffold paints it.
+                    androidx.compose.material3.Surface(
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.background
+                    ) {
+                        CalendarScreen(viewModel = TasksViewModel(repo), isArabic = true)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        return repo
+    }
+
+    private fun dayOfMonthOffset(days: Int): Int {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = DateTimeUtils.getTodayStartOfDay()
+            add(Calendar.DAY_OF_MONTH, days)
+        }
+        return cal.get(Calendar.DAY_OF_MONTH)
+    }
+
+    private fun screenshot(name: String) {
+        val target = File("/tmp/calendar-visuals/$name.png")
+        target.parentFile?.mkdirs()
+        compose.runOnIdle {
+            val view = contentView.rootView
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            target.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        assertTrue("screenshot $name was not written", target.exists() && target.length() > 0)
+    }
+
+    @Test
+    fun monthViewAndDayWithTasks() {
+        val repo = show()
+
+        // Today is selected, so its three tasks (one already done) are listed underneath.
+        compose.onNodeWithTag("calendar_task_a").assertExists()
+        compose.onNodeWithTag("calendar_task_c").assertExists()
+        screenshot("01-day-with-tasks")
+
+        // Tapping an unfinished task marks it done.
+        compose.onNodeWithTag("calendar_task_a").performClick()
+        compose.waitForIdle()
+        assertTrue(repo.store.value.first { it.id == "a" }.isCompleted)
+        screenshot("02-after-tap")
+
+        // A day with nothing on it: the empty state, with the add action under it.
+        compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(3)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_day_empty").assertExists()
+        screenshot("03-empty-day")
+    }
+}
