@@ -86,7 +86,12 @@ class CalendarScreenTest {
                     priority = TaskPriority.LOW, category = "صحة", isCompleted = true,
                     completedAt = System.currentTimeMillis()
                 ),
-                Task(id = "d", title = "مكالمة مع أحمد", dueDate = dayOffset(2), priority = TaskPriority.MEDIUM)
+                Task(id = "d", title = "مكالمة مع أحمد", dueDate = dayOffset(2), priority = TaskPriority.MEDIUM),
+                Task(id = "e1", title = "مراجعة الفصل الأول", dueDate = dayOffset(5), dueTime = "08:00 ص", category = "عمل"),
+                Task(id = "e2", title = "تمرين", dueDate = dayOffset(5), dueTime = "10:00 ص", category = "صحة"),
+                Task(id = "e3", title = "قراءة", dueDate = dayOffset(5), dueTime = "01:00 م", category = "تطوير"),
+                Task(id = "e4", title = "ميزانية الشهر", dueDate = dayOffset(5), dueTime = "04:00 م", category = "مالية"),
+                Task(id = "e5", title = "اتصال بالعائلة", dueDate = dayOffset(5), dueTime = "07:00 م", category = "شخصي")
             )
         )
         compose.setContent {
@@ -127,24 +132,37 @@ class CalendarScreenTest {
     }
 
     @Test
-    fun monthViewAndDayWithTasks() {
+    fun monthShowsColoredBarsAndADayOpensOnItsOwnScreen() {
         val repo = show()
 
-        // Today is selected, so its three tasks (one already done) are listed underneath.
+        // The month is a grid of boxes; today and the busy day are in it, and the busy day
+        // has more tasks than the box can show, so it must summarise the rest.
+        compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(0)).assertExists()
+        compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(5)).assertExists()
+        screenshot("01-month")
+
+        // Tapping a box opens that day's own screen, not a list under the grid.
+        compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(0)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_day_screen").assertExists()
         compose.onNodeWithTag("calendar_task_a").assertExists()
         compose.onNodeWithTag("calendar_task_c").assertExists()
-        screenshot("01-day-with-tasks")
+        screenshot("02-day-screen")
 
-        // Tapping an unfinished task marks it done.
+        // Completion belongs to the task: one tap and it is done.
         compose.onNodeWithTag("calendar_task_a").performClick()
         compose.waitForIdle()
         assertTrue(repo.store.value.first { it.id == "a" }.isCompleted)
-        screenshot("02-after-tap")
+        screenshot("03-day-after-tap")
 
-        // A day with nothing on it: the empty state, with the add action under it.
-        compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(3)).performClick()
+        // Back to the month, then a day with nothing on it.
+        compose.onNodeWithTag("calendar_day_back").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_month_title").assertExists()
+        compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(9)).performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("calendar_day_empty").assertExists()
-        screenshot("03-empty-day")
+        screenshot("04-empty-day")
     }
+
 }
