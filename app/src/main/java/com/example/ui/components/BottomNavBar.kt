@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GridView
@@ -16,7 +16,7 @@ import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Flag
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
@@ -45,7 +45,7 @@ enum class AppTab(
 ) {
     HABITS("العادات", "Habits", Icons.Filled.LocalFireDepartment, Icons.Outlined.LocalFireDepartment, "tab_habits"),
     TASKS("المهام", "Tasks", Icons.Filled.CheckCircle, Icons.Outlined.CheckCircle, "tab_tasks"),
-    GOALS("الأهداف", "Goals", Icons.Filled.Flag, Icons.Outlined.Flag, "tab_goals"),
+    CALENDAR("الجدول", "Schedule", Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth, "tab_calendar"),
     DATA("البيانات", "Data", Icons.Filled.Folder, Icons.Outlined.Folder, "tab_data"),
     SURVEYS("الاستبيانات", "Surveys", Icons.Filled.Assignment, Icons.Outlined.Assignment, "tab_surveys"),
     TIMER("المؤقت", "Timer", Icons.Filled.Timer, Icons.Outlined.Timer, "tab_timer"),
@@ -56,7 +56,7 @@ enum class AppTab(
 
 /**
  * Five destinations: the four places he actually lives in, plus "More" for
- * Goals, Surveys, Files and settings. Nothing is hidden behind a hamburger any
+ * Data, Surveys, Files and settings. Nothing is hidden behind a hamburger any
  * more, and the bar never moves between screens.
  */
 @Composable
@@ -68,7 +68,9 @@ fun BottomNavBar(
     moreSelected: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val primaryTabs = listOf(AppTab.HABITS, AppTab.TASKS, AppTab.DATA, AppTab.TIMER)
+    // The calendar takes the third slot because planning the day is a daily act;
+    // Data moved into More with the other reference screens.
+    val primaryTabs = listOf(AppTab.HABITS, AppTab.TASKS, AppTab.CALENDAR, AppTab.TIMER)
 
     Surface(color = MaterialTheme.colorScheme.surface, modifier = modifier.fillMaxWidth()) {
         Column {

@@ -31,11 +31,10 @@ import com.example.ui.components.ScreenTopBar
 import com.example.ui.data.PersonalDataScreen
 import com.example.ui.data.PersonalDataViewModel
 import com.example.ui.files.FilesScreen
-import com.example.ui.goals.GoalsScreen
-import com.example.ui.goals.GoalsViewModel
 import com.example.ui.habits.HabitReviewHost
 import com.example.ui.habits.HabitsScreen
 import com.example.ui.habits.HabitsViewModel
+import com.example.ui.calendar.CalendarScreen
 import com.example.ui.surveys.SurveysScreen
 import com.example.ui.surveys.SurveysViewModel
 import com.example.ui.tasks.TasksScreen
@@ -61,7 +60,6 @@ fun MainScreen(
 
     val tasksViewModel: TasksViewModel = viewModel()
     val habitsViewModel: HabitsViewModel = viewModel()
-    val goalsViewModel: GoalsViewModel = viewModel()
     val personalDataViewModel: PersonalDataViewModel = viewModel()
     val surveysViewModel: SurveysViewModel = viewModel()
 
@@ -121,7 +119,7 @@ fun MainScreen(
                     when (tab) {
                         AppTab.TASKS -> TasksScreen(viewModel = tasksViewModel, isArabic = isArabic)
                         AppTab.HABITS -> HabitsScreen(viewModel = habitsViewModel, isArabic = isArabic)
-                        AppTab.GOALS -> GoalsScreen(viewModel = goalsViewModel, isArabic = isArabic)
+                        AppTab.CALENDAR -> CalendarScreen(viewModel = tasksViewModel, isArabic = isArabic)
                         AppTab.DATA -> PersonalDataScreen(viewModel = personalDataViewModel, isArabic = isArabic)
                         AppTab.SURVEYS -> SurveysScreen(viewModel = surveysViewModel, isArabic = isArabic)
                         AppTab.TIMER -> TimerScreen(isArabic = isArabic)

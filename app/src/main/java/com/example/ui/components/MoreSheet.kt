@@ -70,7 +70,7 @@ fun MoreSheet(
             )
             Spacer(modifier = Modifier.height(Space.md))
 
-            listOf(AppTab.GOALS, AppTab.SURVEYS, AppTab.FILES).forEach { tab ->
+            listOf(AppTab.DATA, AppTab.SURVEYS, AppTab.FILES).forEach { tab ->
                 SheetRow(
                     icon = tab.unselectedIcon,
                     title = tab.title(isArabic),

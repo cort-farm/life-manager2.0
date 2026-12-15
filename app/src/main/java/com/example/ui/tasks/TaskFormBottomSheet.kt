@@ -78,6 +78,8 @@ enum class QuickDateOption(val titleAr: String, val titleEn: String) {
 @Composable
 fun TaskFormBottomSheet(
     taskToEdit: Task? = null,
+    /** A day already chosen before the sheet opens, so the calendar can add a task to that day. */
+    initialDueDate: Long? = null,
     isArabic: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (
@@ -98,15 +100,18 @@ fun TaskFormBottomSheet(
     var title by remember { mutableStateOf(taskToEdit?.title ?: "") }
     var description by remember { mutableStateOf(taskToEdit?.description ?: "") }
 
+    val presetDate = taskToEdit?.dueDate ?: initialDueDate
+
     var selectedDueDate by remember {
-        mutableLongStateOf(taskToEdit?.dueDate ?: DateTimeUtils.getTodayStartOfDay())
+        mutableLongStateOf(presetDate ?: DateTimeUtils.getTodayStartOfDay())
     }
 
     var selectedDateOption by remember {
         mutableStateOf(
             when {
-                taskToEdit == null || DateTimeUtils.isToday(taskToEdit.dueDate) -> QuickDateOption.TODAY
-                DateTimeUtils.isTomorrow(taskToEdit.dueDate) -> QuickDateOption.TOMORROW
+                presetDate == null -> QuickDateOption.TODAY
+                DateTimeUtils.isToday(presetDate) -> QuickDateOption.TODAY
+                DateTimeUtils.isTomorrow(presetDate) -> QuickDateOption.TOMORROW
                 else -> QuickDateOption.CUSTOM
             }
         )
