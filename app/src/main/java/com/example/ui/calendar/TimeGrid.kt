@@ -753,6 +753,19 @@ internal fun TimeBlock(
         }
         }
 
+        // A deadline is a moment of its own, so it gets a mark of its own rather than a colour:
+        // the block keeps saying what kind of entry it is.
+        if (!narrow && slot.task.deadlineAt != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 4.dp, bottom = 3.dp)
+                    .size(5.dp)
+                    .background(if (done || occasion) color else Color.White.copy(alpha = 0.9f), CircleShape)
+                    .testTag("calendar_block_deadline_${slot.task.id}")
+            )
+        }
+
         // A quiet grab area on each edge: pulling the bottom makes the block longer, pulling the
         // top moves its start and keeps its end. Thin enough that the tap and the long press
         // still belong to the block itself.
@@ -1436,8 +1449,19 @@ private fun WeekUntimedMark(
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Start
+            textAlign = TextAlign.Start,
+            modifier = Modifier.weight(1f, fill = false)
         )
+        // The same mark the block carries: this entry has a deadline of its own.
+        if (task.deadlineAt != null) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 3.dp)
+                    .size(4.dp)
+                    .background(if (occasion || done) color else Color.White.copy(alpha = 0.9f), CircleShape)
+                    .testTag("calendar_week_untimed_deadline_${task.id}")
+            )
+        }
     }
 }
 
@@ -1546,6 +1570,22 @@ internal fun UnscheduledStrip(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    // No hour to show, so the deadline takes its place.
+                    task.deadlineAt?.let { deadline ->
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = TimeGrid.formatHourMinute(
+                                java.util.Calendar.getInstance().apply { timeInMillis = deadline }
+                                    .let {
+                                        it.get(java.util.Calendar.HOUR_OF_DAY) * 60 +
+                                            it.get(java.util.Calendar.MINUTE)
+                                    }
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (occasion) color.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.testTag("calendar_unscheduled_deadline_${task.id}")
+                        )
+                    }
                 }
             }
         }

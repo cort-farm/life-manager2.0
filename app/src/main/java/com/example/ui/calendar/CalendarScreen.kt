@@ -137,18 +137,15 @@ fun CalendarScreen(
     // What is actually behind him: an unfinished, timed task from an earlier day. A block of
     // today whose hour has passed is not overdue until the day is over, and a done entry or an
     // occasion never is, so none of those reach this list.
-    val overdue = remember(uiState.allTasks, today) {
+    val nowMillis = System.currentTimeMillis()
+    val overdue = remember(uiState.allTasks, today, nowMillis / 60_000L) {
         uiState.allTasks
-            .filter { task ->
-                task.kind == TaskKind.TASK &&
-                    !task.isCompleted &&
-                    TimelineLayout.startMinutes(task) != null &&
-                    DateTimeUtils.getStartOfDay(task.dueDate) < today
-            }
+            // Late is the deadline when there is one, and the scheduled time when there is not.
+            // An untimed entry with a deadline can be late; one without can never be.
+            .filter { task -> Deadlines.isLate(task, nowMillis, today) }
             // The most recently missed first: that is the one the button acts on.
             .sortedWith(
-                compareByDescending<Task> { DateTimeUtils.getStartOfDay(it.dueDate) }
-                    .thenByDescending { TimelineLayout.startMinutes(it) ?: 0 }
+                compareByDescending<Task> { Deadlines.latenessOrder(it) }
             )
     }
 
@@ -470,7 +467,7 @@ fun CalendarScreen(
             },
             isArabic = isArabic,
             onDismiss = { editingTask = null },
-            onSubmit = { title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays, durationMinutes, kind ->
+            onSubmit = { title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays, durationMinutes, kind, deadlineAt ->
                 viewModel.updateTask(
                     id = task.id,
                     title = title,
@@ -499,7 +496,7 @@ fun CalendarScreen(
             showDurationField = true,
             isArabic = isArabic,
             onDismiss = { addingAt = null },
-            onSubmit = { title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays, durationMinutes, kind ->
+            onSubmit = { title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays, durationMinutes, kind, deadlineAt ->
                 viewModel.addTask(
                     title = title,
                     description = description,
@@ -957,10 +954,15 @@ private fun OverdueBand(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    TimelineLayout.startMinutes(task)?.let { minutes ->
+                    val note = if (task.deadlineAt != null) {
+                        if (isArabic) "فات آخر معاد" else "Deadline passed"
+                    } else {
+                        TimelineLayout.startMinutes(task)?.let { TimeGrid.formatHourMinute(it) }
+                    }
+                    note?.let { text ->
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = TimeGrid.formatHourMinute(minutes),
+                            text = text,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

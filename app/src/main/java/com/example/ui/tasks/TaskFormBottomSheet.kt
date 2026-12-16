@@ -1,6 +1,7 @@
 package com.example.ui.tasks
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -44,6 +45,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -112,7 +116,9 @@ fun TaskFormBottomSheet(
         recurrenceType: RecurrenceType,
         recurrenceDays: Set<Int>,
         durationMinutes: Int,
-        kind: TaskKind
+        kind: TaskKind,
+        /** The moment it turns late, or null when it has no deadline of its own. */
+        deadlineAt: Long?
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -153,9 +159,29 @@ fun TaskFormBottomSheet(
                 ?: DayLoad.defaultDurationFor(taskToEdit?.kind ?: TaskKind.TASK)
         )
     }
+    // A deadline is optional and off until he asks for one: the scheduled time decides until
+    // then. It is a moment of its own and never moves the entry on the grid.
+    var deadlineOn by remember { mutableStateOf(taskToEdit?.deadlineAt != null) }
+    var deadlineAt by remember { mutableLongStateOf(taskToEdit?.deadlineAt ?: 0L) }
+    var deadlineError by remember { mutableStateOf(false) }
+    var showDeadlineDatePicker by remember { mutableStateOf(false) }
+    var showDeadlineTimePicker by remember { mutableStateOf(false) }
+
     var done by remember { mutableStateOf(taskToEdit?.isCompleted ?: false) }
     var priority by remember { mutableStateOf(taskToEdit?.priority ?: TaskPriority.MEDIUM) }
     var category by remember { mutableStateOf(taskToEdit?.category ?: if (isArabic) "عمل" else "Work") }
+
+    /** The entry's own start as a moment, which a deadline may not come before. */
+    fun startMoment(): Long? {
+        val minutes = DateTimeUtils.parseHourMinute(dueTime) ?: return null
+        return java.util.Calendar.getInstance().apply {
+            timeInMillis = DateTimeUtils.getStartOfDay(selectedDueDate)
+            set(java.util.Calendar.HOUR_OF_DAY, minutes.first)
+            set(java.util.Calendar.MINUTE, minutes.second)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
 
     var showDatePickerDialog by remember { mutableStateOf(false) }
     // Notes, repeat and the reminder are the long tail: folded away so the
@@ -429,6 +455,84 @@ fun TaskFormBottomSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
             }
+
+            // A deadline of its own: off until he asks for one, and never a second schedule.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isArabic) "آخر معاد" else "Deadline",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = deadlineOn,
+                    onCheckedChange = { on ->
+                        deadlineOn = on
+                        deadlineError = false
+                        if (on && deadlineAt == 0L) {
+                            deadlineAt = (startMoment() ?: System.currentTimeMillis()) + 60 * 60_000L
+                        }
+                    },
+                    modifier = Modifier.testTag("task_deadline_switch")
+                )
+            }
+
+            if (deadlineOn) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val deadlineCal = java.util.Calendar.getInstance().apply { timeInMillis = deadlineAt }
+                    Text(
+                        text = "%02d/%02d/%04d".format(
+                            deadlineCal.get(java.util.Calendar.DAY_OF_MONTH),
+                            deadlineCal.get(java.util.Calendar.MONTH) + 1,
+                            deadlineCal.get(java.util.Calendar.YEAR)
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp))
+                            .clickable { showDeadlineDatePicker = true }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("task_deadline_date")
+                    )
+                    Text(
+                        text = "%02d:%02d".format(
+                            deadlineCal.get(java.util.Calendar.HOUR_OF_DAY),
+                            deadlineCal.get(java.util.Calendar.MINUTE)
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(10.dp))
+                            .clickable { showDeadlineTimePicker = true }
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .testTag("task_deadline_time")
+                    )
+                }
+                if (deadlineError) {
+                    Text(
+                        text = if (isArabic) {
+                            "آخر معاد قبل بداية المهمة"
+                        } else {
+                            "The deadline is before the start"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .testTag("task_deadline_error")
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
 
             // Date Selection with Quick Options
             Text(
@@ -808,6 +912,9 @@ fun TaskFormBottomSheet(
                         titleError = true
                     } else if (recurrenceType == RecurrenceType.CUSTOM && customDays.isEmpty()) {
                         daysError = true
+                    } else if (deadlineOn && startMoment()?.let { deadlineAt < it } == true) {
+                        // A deadline before the start is not a deadline: say so where it is set.
+                        deadlineError = true
                     } else {
                         submitting = true
                         onSubmit(
@@ -820,7 +927,8 @@ fun TaskFormBottomSheet(
                             recurrenceType,
                             if (recurrenceType == RecurrenceType.CUSTOM) customDays else emptySet(),
                             durationMinutes,
-                            kind
+                            kind,
+                            if (deadlineOn) deadlineAt else null
                         )
                         onDismiss()
                     }
@@ -867,6 +975,66 @@ fun TaskFormBottomSheet(
         ) {
             sheetContent()
         }
+    }
+
+    // The deadline's own date, then its time.
+    if (showDeadlineDatePicker) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = deadlineAt)
+        DatePickerDialog(
+            onDismissRequest = { showDeadlineDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.selectedDateMillis?.let { picked ->
+                        val cal = java.util.Calendar.getInstance().apply {
+                            timeInMillis = deadlineAt
+                            val day = java.util.Calendar.getInstance().apply { timeInMillis = picked }
+                            set(java.util.Calendar.YEAR, day.get(java.util.Calendar.YEAR))
+                            set(java.util.Calendar.MONTH, day.get(java.util.Calendar.MONTH))
+                            set(java.util.Calendar.DAY_OF_MONTH, day.get(java.util.Calendar.DAY_OF_MONTH))
+                        }
+                        deadlineAt = cal.timeInMillis
+                        deadlineError = false
+                    }
+                    showDeadlineDatePicker = false
+                }) { Text(if (isArabic) "تأكيد" else "OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeadlineDatePicker = false }) {
+                    Text(if (isArabic) "إلغاء" else "Cancel")
+                }
+            }
+        ) { DatePicker(state = state) }
+    }
+
+    if (showDeadlineTimePicker) {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = deadlineAt }
+        val state = rememberTimePickerState(
+            initialHour = cal.get(java.util.Calendar.HOUR_OF_DAY),
+            initialMinute = cal.get(java.util.Calendar.MINUTE),
+            is24Hour = true
+        )
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showDeadlineTimePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val picked = java.util.Calendar.getInstance().apply {
+                        timeInMillis = deadlineAt
+                        set(java.util.Calendar.HOUR_OF_DAY, state.hour)
+                        set(java.util.Calendar.MINUTE, state.minute)
+                        set(java.util.Calendar.SECOND, 0)
+                    }
+                    deadlineAt = picked.timeInMillis
+                    deadlineError = false
+                    showDeadlineTimePicker = false
+                }) { Text(if (isArabic) "تأكيد" else "OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeadlineTimePicker = false }) {
+                    Text(if (isArabic) "إلغاء" else "Cancel")
+                }
+            },
+            text = { androidx.compose.material3.TimePicker(state = state) }
+        )
     }
 
     // Material 3 Date Picker Dialog

@@ -426,7 +426,7 @@ class CalendarScreenTest {
                             isArabic = true,
                             showDurationField = true,
                             onDismiss = {},
-                            onSubmit = { _, _, _, _, _, _, _, _, _, _ -> }
+                            onSubmit = { _, _, _, _, _, _, _, _, _, _, _ -> }
                         )
                     }
                 }
@@ -640,6 +640,79 @@ class CalendarScreenTest {
         // Collapsing writes the choice down, so the next open starts collapsed.
         assertTrue(!com.example.settings.AppSettings(context).showCompleted)
         com.example.settings.AppSettings(context).setShowCompleted(false)
+    }
+
+    /** The deadline row in the sheet, off until it is asked for. */
+    @Test
+    fun theSheetOffersADeadline() {
+        compose.setContent {
+            contentView = LocalView.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+                    androidx.compose.material3.Surface(
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.background
+                    ) {
+                        com.example.ui.tasks.TaskFormBottomSheet(
+                            embedded = true,
+                            isArabic = true,
+                            showDurationField = true,
+                            initialDueDate = dayOffset(0),
+                            initialDueTime = "10:00",
+                            onDismiss = {},
+                            onSubmit = { _, _, _, _, _, _, _, _, _, _, _ -> }
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // Off by default: no date, no time, nothing to be late for.
+        assertEquals(
+            0,
+            compose.onAllNodesWithTag("task_deadline_date").fetchSemanticsNodes().size
+        )
+        compose.onNodeWithTag("task_deadline_switch").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("task_deadline_date").assertExists()
+        compose.onNodeWithTag("task_deadline_time").assertExists()
+        screenshot("35-sheet-deadline")
+    }
+
+    /** An hour that has passed is not late while the deadline is still ahead. */
+    @Test
+    fun aPassedHourIsNotLateWhileTheDeadlineIsAhead() {
+        show(
+            nowMinutes = 10 * 60,
+            extra = listOf(
+                Task(
+                    id = "dl1", title = "مراجعة العقد", dueDate = dayOffset(0), dueTime = "08:00",
+                    durationMinutes = 30, category = "عمل",
+                    deadlineAt = dayOffset(0) + 20 * 60 * 60 * 1000L
+                )
+            )
+        )
+        compose.onNodeWithTag("calendar_block_dl1").assertExists()
+        compose.onNodeWithTag("calendar_block_deadline_dl1").assertExists()
+        assertEquals(0, compose.onAllNodesWithTag("calendar_overdue_band").fetchSemanticsNodes().size)
+        screenshot("36-deadline-ahead")
+    }
+
+    /** Once the deadline passes, the band takes it and says why. */
+    @Test
+    fun aPassedDeadlinePutsItInTheBand() {
+        show(
+            nowMinutes = 10 * 60,
+            extra = listOf(
+                Task(
+                    id = "dl2", title = "مراجعة العقد", dueDate = dayOffset(0), dueTime = "08:00",
+                    durationMinutes = 30, category = "عمل",
+                    deadlineAt = dayOffset(0) + 9 * 60 * 60 * 1000L
+                )
+            )
+        )
+        compose.onNodeWithTag("calendar_overdue_band").assertExists()
+        compose.onNodeWithText("فات آخر معاد", substring = true).assertExists()
+        screenshot("37-deadline-passed")
     }
 
     /** The month is a way in: a box opens that day's timeline. */

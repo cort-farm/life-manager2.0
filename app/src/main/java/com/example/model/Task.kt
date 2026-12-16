@@ -51,6 +51,12 @@ data class Task(
     val dueTime: String? = null, // Optional time string e.g. "09:30 AM" or "09:30 ص"
     /** How long the task occupies the day, in minutes. The calendar timeline uses it. */
     val durationMinutes: Int = 30,
+    /**
+     * The moment it turns late, in epoch milliseconds, when it has a deadline of its own. Null
+     * means the scheduled time is the only thing that matters. The deadline never moves the
+     * entry on the grid and never reschedules a reminder.
+     */
+    val deadlineAt: Long? = null,
     /** A task to finish, or an occasion to show and remind. Existing rows are tasks. */
     val kind: TaskKind = TaskKind.TASK,
     val isCompleted: Boolean = false,

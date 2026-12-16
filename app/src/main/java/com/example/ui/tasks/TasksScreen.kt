@@ -346,7 +346,7 @@ fun TasksScreen(
                     showAddSheet = false
                     viewModel.setTaskToEdit(null)
                 },
-                onSubmit = { title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays, durationMinutes, kind ->
+                onSubmit = { title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays, durationMinutes, kind, deadlineAt ->
                     if (taskToEdit != null) {
                         viewModel.updateTask(
                             id = taskToEdit!!.id,
@@ -359,7 +359,9 @@ fun TasksScreen(
                             recurrenceType = recurrenceType,
                             recurrenceDays = recurrenceDays,
                             durationMinutes = durationMinutes,
-                            kind = kind
+                            kind = kind,
+                            deadlineAt = deadlineAt,
+                            deadlineTouched = true
                         )
                     } else {
                         viewModel.addTask(

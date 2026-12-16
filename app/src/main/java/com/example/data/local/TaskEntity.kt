@@ -23,6 +23,11 @@ data class TaskEntity(
     val dueTime: String? = null,
     /** How long the task occupies the day, in minutes. Used by the calendar timeline. */
     val durationMinutes: Int = 30,
+    /**
+     * The moment this entry turns late, in epoch milliseconds. Null when it has no deadline, in
+     * which case the scheduled time decides. It never moves the entry on the grid.
+     */
+    val deadlineAt: Long? = null,
     /** TASK or OCCASION. Rows written before this column existed read back as TASK. */
     val kind: String = "TASK",
     val isCompleted: Boolean = false,
@@ -49,6 +54,7 @@ fun TaskEntity.toDomain(): Task = Task(
     dueDate = dueDate,
     dueTime = dueTime,
     durationMinutes = durationMinutes,
+    deadlineAt = deadlineAt,
     kind = TaskKind.fromName(kind),
     isCompleted = isCompleted,
     createdAt = createdAt,
@@ -74,6 +80,7 @@ fun Task.toEntity(
     dueDate = dueDate,
     dueTime = dueTime,
     durationMinutes = durationMinutes,
+    deadlineAt = deadlineAt,
     kind = kind.name,
     isCompleted = isCompleted,
     createdAt = createdAt,

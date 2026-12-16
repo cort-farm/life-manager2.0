@@ -313,7 +313,8 @@ class TasksViewModel(
         recurrenceType: RecurrenceType = RecurrenceType.NONE,
         recurrenceDays: Set<Int> = emptySet(),
         durationMinutes: Int = 30,
-        kind: TaskKind = TaskKind.TASK
+        kind: TaskKind = TaskKind.TASK,
+        deadlineAt: Long? = null
     ) {
         viewModelScope.launch {
             val days = TaskRecurrence.effectiveDays(recurrenceType, recurrenceDays, dueDate)
@@ -328,6 +329,7 @@ class TasksViewModel(
                 dueTime = dueTime?.trim().takeIf { !it.isNullOrBlank() },
                 durationMinutes = durationMinutes.coerceAtLeast(15),
                 kind = kind,
+                deadlineAt = deadlineAt,
                 priority = priority,
                 category = category.trim().ifBlank { "عام" },
                 recurrenceType = recurrenceType,
@@ -361,7 +363,10 @@ class TasksViewModel(
         recurrenceType: RecurrenceType = RecurrenceType.NONE,
         recurrenceDays: Set<Int> = emptySet(),
         durationMinutes: Int? = null,
-        kind: TaskKind? = null
+        kind: TaskKind? = null,
+        /** Left out when the caller does not offer a deadline, so an unrelated edit keeps it. */
+        deadlineAt: Long? = null,
+        deadlineTouched: Boolean = false
     ) {
         viewModelScope.launch {
             val current = uiState.value.allTasks.find { it.id == id } ?: return@launch
@@ -379,7 +384,8 @@ class TasksViewModel(
                 // Left out when the caller does not offer a length, so an edit that has nothing
                 // to do with duration keeps the one the task already had.
                 durationMinutes = (durationMinutes ?: current.durationMinutes).coerceAtLeast(15),
-                kind = kind ?: current.kind
+                kind = kind ?: current.kind,
+                deadlineAt = if (deadlineTouched) deadlineAt else current.deadlineAt
             )
             repository.updateTask(updated)
             _taskToEdit.value = null
