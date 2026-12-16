@@ -235,6 +235,63 @@ class CalendarScreenTest {
         assertEquals(0, compose.onAllNodesWithTag("calendar_today_chip").fetchSemanticsNodes().size)
     }
 
+    /** What is behind him sits above today, and one button brings the head of it to now. */
+    @Test
+    fun overdueBandListsOnlyWhatIsBehindHimAndMovesToNow() {
+        val repo = show(
+            extra = listOf(
+                Task(
+                    id = "od1", title = "تقرير الأمس", dueDate = dayOffset(-1), dueTime = "09:00",
+                    durationMinutes = 60, category = "عمل"
+                ),
+                Task(
+                    id = "od2", title = "مكالمة الأمس", dueDate = dayOffset(-1), dueTime = "14:00",
+                    durationMinutes = 30, category = "شخصي"
+                ),
+                Task(
+                    id = "odDone", title = "منجز أمس", dueDate = dayOffset(-1), dueTime = "11:00",
+                    isCompleted = true, completedAt = System.currentTimeMillis()
+                ),
+                Task(
+                    id = "odOcc", title = "مناسبة الأمس", dueDate = dayOffset(-1), dueTime = "12:00",
+                    kind = TaskKind.OCCASION
+                ),
+                // Today, but its hour has passed: not overdue until the day is over.
+                Task(
+                    id = "todayPast", title = "مضى وقته اليوم", dueDate = dayOffset(0),
+                    dueTime = "00:30", durationMinutes = 30
+                )
+            )
+        )
+
+        compose.onNodeWithTag("calendar_overdue_band").assertExists()
+        compose.onNodeWithText("متأخر · 2").assertExists()
+        compose.onNodeWithTag("calendar_overdue_od1").assertExists()
+        compose.onNodeWithTag("calendar_overdue_od2").assertExists()
+        // Done, an occasion, and today's own passed block are none of the band's business.
+        assertEquals(0, compose.onAllNodesWithTag("calendar_overdue_odDone").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag("calendar_overdue_odOcc").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithTag("calendar_overdue_todayPast").fetchSemanticsNodes().size)
+        screenshot("16-overdue")
+
+        // The head of the row is the most recently missed one; the button moves it to now.
+        compose.onNodeWithTag("calendar_overdue_move").performClick()
+        compose.waitForIdle()
+        val moved = repo.store.value.first { it.id == "od2" }
+        assertEquals(DateTimeUtils.getTodayStartOfDay(), DateTimeUtils.getStartOfDay(moved.dueDate))
+        val movedMinutes = DateTimeUtils.parseHourMinute(moved.dueTime)!!
+        assertEquals("a quarter hour", 0, movedMinutes.second % 15)
+        screenshot("17-overdue-moved")
+
+        // The undo puts the old time back, which reschedules the old reminder.
+        compose.onNodeWithText("تراجع").performClick()
+        compose.waitUntil(4_000) {
+            val back = repo.store.value.first { it.id == "od2" }
+            back.dueTime == "14:00" &&
+                DateTimeUtils.getStartOfDay(back.dueDate) == DateTimeUtils.getStartOfDay(dayOffset(-1))
+        }
+    }
+
     /** The month is a way in: a box opens that day's timeline. */
     @Test
     fun aMonthBoxOpensThatDaysTimeline() {

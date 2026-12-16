@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,6 +22,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -55,10 +59,12 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.Task
+import com.example.model.TaskKind
 import com.example.ui.tasks.TaskFormBottomSheet
 import com.example.ui.tasks.TasksViewModel
 import com.example.ui.tasks.durationLabel
@@ -104,6 +110,24 @@ fun CalendarScreen(
 
     val tasksByDay = remember(uiState.allTasks) {
         uiState.allTasks.groupBy { DateTimeUtils.getStartOfDay(it.dueDate) }
+    }
+
+    // What is actually behind him: an unfinished, timed task from an earlier day. A block of
+    // today whose hour has passed is not overdue until the day is over, and a done entry or an
+    // occasion never is, so none of those reach this list.
+    val overdue = remember(uiState.allTasks, today) {
+        uiState.allTasks
+            .filter { task ->
+                task.kind == TaskKind.TASK &&
+                    !task.isCompleted &&
+                    TimelineLayout.startMinutes(task) != null &&
+                    DateTimeUtils.getStartOfDay(task.dueDate) < today
+            }
+            // The most recently missed first: that is the one the button acts on.
+            .sortedWith(
+                compareByDescending<Task> { DateTimeUtils.getStartOfDay(it.dueDate) }
+                    .thenByDescending { TimelineLayout.startMinutes(it) ?: 0 }
+            )
     }
 
     // Saves every field of an entry, changing only what the calendar touched.
@@ -185,6 +209,22 @@ fun CalendarScreen(
             if (result == SnackbarResult.ActionPerformed) {
                 save(task, task.dueDate, task.dueTime, task.durationMinutes)
             }
+        }
+    }
+
+    // "Move to now": the next quarter hour, so it lands ahead of him rather than in the past.
+    // Any write to a task reschedules its alarm, so the reminder follows the new time, and the
+    // undo writes the old time back, which puts the old alarm back.
+    fun moveOverdueToNow(task: Task) {
+        val time = TimeGrid.formatHourMinute(TimeGrid.nextQuarterHour(TimeGrid.nowMinutes()))
+        scope.launch {
+            save(task, today, time)
+            val result = snackbarHostState.showSnackbar(
+                message = if (isArabic) "تم نقلها إلى $time" else "Moved to $time",
+                actionLabel = if (isArabic) "تراجع" else "Undo",
+                duration = SnackbarDuration.Short
+            )
+            if (result == SnackbarResult.ActionPerformed) save(task, task.dueDate, task.dueTime)
         }
     }
 
@@ -294,7 +334,9 @@ fun CalendarScreen(
                 CalendarMode.DAY -> DayPane(
                     day = selectedDay,
                     tasks = tasksByDay[selectedDay].orEmpty(),
+                    overdue = if (CalendarMonth.isSameDay(selectedDay, today)) overdue else emptyList(),
                     isArabic = isArabic,
+                    onMoveOverdueToNow = { moveOverdueToNow(it) },
                     onOpenTask = { editingTask = it },
                     onMoveTask = { task, newDay, newTime -> moveWithUndo(task, newDay, newTime) },
                     onResizeTask = { task, newDay, newTime, duration ->
@@ -608,8 +650,11 @@ private fun DayBox(
 private fun DayPane(
     day: Long,
     tasks: List<Task>,
+    /** Unfinished entries from earlier days, shown above today's own timeline. */
+    overdue: List<Task>,
     isArabic: Boolean,
     onOpenTask: (Task) -> Unit,
+    onMoveOverdueToNow: (Task) -> Unit,
     onMoveTask: (Task, Long, String?) -> Unit,
     onResizeTask: (Task, Long, String?, Int) -> Unit,
     onTapMinutes: (Int) -> Unit,
@@ -641,6 +686,15 @@ private fun DayPane(
                 modifier = Modifier
                     .padding(start = 16.dp, top = 2.dp, bottom = 2.dp)
                     .testTag("calendar_day_progress")
+            )
+        }
+
+        if (overdue.isNotEmpty()) {
+            OverdueBand(
+                tasks = overdue,
+                isArabic = isArabic,
+                onOpen = onOpenTask,
+                onMoveToNow = onMoveOverdueToNow
             )
         }
 
@@ -677,6 +731,100 @@ private fun DayPane(
             )
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * The backlog, folded into one row above today: what was left unfinished on an earlier day.
+ *
+ * Tapping an entry opens it. The single button moves the head of the row, the most recently
+ * missed one, to the next quarter hour, and the row marks that entry so it is clear which one
+ * the button is about to move. Nothing here when there is nothing behind him.
+ */
+@Composable
+private fun OverdueBand(
+    tasks: List<Task>,
+    isArabic: Boolean,
+    onOpen: (Task) -> Unit,
+    onMoveToNow: (Task) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val target = tasks.first()
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp)
+            .testTag("calendar_overdue_band")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 12.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = if (isArabic) "متأخر · ${tasks.size}" else "Overdue · ${tasks.size}",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.testTag("calendar_overdue_label")
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (isArabic) "انقل إلى الآن" else "Move to now",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier
+                    .background(MaterialTheme.colorScheme.error, RoundedCornerShape(10.dp))
+                    .clickable { onMoveToNow(target) }
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .testTag("calendar_overdue_move")
+            )
+        }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.testTag("calendar_overdue_strip")
+        ) {
+            items(tasks, key = { it.id }) { task ->
+                val color = CategoryColors.colorFor(task.category)
+                val isTarget = task.id == target.id
+                Row(
+                    modifier = Modifier
+                        .background(color.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
+                        .border(
+                            width = if (isTarget) 2.dp else 1.dp,
+                            color = if (isTarget) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                color.copy(alpha = 0.55f)
+                            },
+                            shape = RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onOpen(task) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("calendar_overdue_${task.id}"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = task.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    TimelineLayout.startMinutes(task)?.let { minutes ->
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = TimeGrid.formatHourMinute(minutes),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

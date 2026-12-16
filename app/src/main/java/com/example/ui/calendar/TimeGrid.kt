@@ -128,6 +128,12 @@ object TimeGrid {
         return String.format(Locale.US, "%02d:%02d", h, m)
     }
 
+    /** The next quarter hour after [nowMinutes]: the first slot that is still ahead of him. */
+    fun nextQuarterHour(nowMinutes: Int): Int {
+        val rounded = ((nowMinutes / SNAP_MINUTES) + 1) * SNAP_MINUTES
+        return rounded.coerceIn(SNAP_MINUTES, HOURS_IN_DAY * 60 - SNAP_MINUTES)
+    }
+
     /** The nearest quarter hour, so a dragged or tapped time is one he could have picked. */
     fun snapMinutes(minutes: Int): Int {
         val rounded = ((minutes + SNAP_MINUTES / 2) / SNAP_MINUTES) * SNAP_MINUTES
