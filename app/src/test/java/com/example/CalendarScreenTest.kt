@@ -208,6 +208,8 @@ class CalendarScreenTest {
 
         compose.onNodeWithTag("calendar_block_a").performClick()
         compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(900)
+        compose.waitForIdle()
         compose.onNodeWithTag("task_title_input").assertExists()
         compose.onNodeWithTag("task_delete_btn").assertExists()
         compose.onNodeWithTag("task_duration_value").assertExists()
@@ -242,6 +244,8 @@ class CalendarScreenTest {
         compose.waitForIdle()
 
         assertTrue("the entry is gone", repo.store.value.none { it.id == "b" })
+        compose.mainClock.advanceTimeBy(900)
+        compose.waitForIdle()
         screenshot("03-delete-undo")
 
         compose.onNodeWithText("تراجع").performClick()
@@ -256,21 +260,32 @@ class CalendarScreenTest {
         compose.onNodeWithTag("calendar_mode_week").performClick()
         compose.waitForIdle()
 
-        compose.onNodeWithTag("calendar_block_a").performTouchInput {
-            down(center)
-            // Past the long-press timeout, then dragged down two hours on the 54dp hour scale.
-            advanceEventTime(700)
+        val block = compose.onNodeWithTag("calendar_block_a")
+        // The gesture is driven a step at a time so the grid gets to react between them: press,
+        // wait out the long-press timeout, then drag two hours down the 54dp hour scale.
+        block.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(800)
+        compose.waitForIdle()
+        val lifted = compose.onAllNodesWithTag("calendar_drag_target").fetchSemanticsNodes().isNotEmpty()
+        assertTrue("the block was never lifted", lifted)
+        screenshot("11-drag-target")
+        block.performTouchInput {
             moveBy(Offset(0f, 54.dp.toPx()))
-            advanceEventTime(50)
             moveBy(Offset(0f, 54.dp.toPx()))
-            advanceEventTime(50)
             up()
         }
         compose.waitForIdle()
 
+        val readAsTap = compose.onAllNodesWithTag("task_title_input").fetchSemanticsNodes().isNotEmpty()
+        assertTrue("the press was read as a tap, not a long press", !readAsTap)
+        val undoShown = compose.onAllNodesWithText("تراجع").fetchSemanticsNodes().isNotEmpty()
+        assertTrue("the drop never reached the view model", undoShown)
+
         compose.waitUntil(4_000) {
-            repo.store.value.first { it.id == "a" }.dueTime == "11:30"
+            repo.store.value.first { it.id == "a" }.dueTime != "09:30"
         }
+        val moved = repo.store.value.first { it.id == "a" }
+        assertEquals("the block landed at", "11:30", moved.dueTime)
         // The length it had is kept: a move is a move, not an edit.
         assertEquals(150, repo.store.value.first { it.id == "a" }.durationMinutes)
         screenshot("04-drag-moved")
@@ -338,6 +353,8 @@ class CalendarScreenTest {
         compose.waitForIdle()
         // No done toggle for an occasion: there is nothing to finish.
         assertEquals(0, compose.onAllNodesWithTag("task_done_toggle").fetchSemanticsNodes().size)
+        compose.mainClock.advanceTimeBy(900)
+        compose.waitForIdle()
         compose.onNodeWithTag("task_delete_btn").assertExists()
         screenshot("09-occasion-sheet")
 

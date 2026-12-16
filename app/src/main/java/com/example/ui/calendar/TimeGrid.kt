@@ -6,9 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
@@ -52,8 +51,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -529,28 +528,45 @@ internal fun TimeBlock(
                 }
             )
             .alpha(if (dragging) 0.75f else 1f)
-            // A tap opens the entry. A long press picks it up; the two never overlap, because
-            // the tap detector gives up the moment the long press is claimed.
+            // One gesture owns the block, so a tap and a long press can never both fire and the
+            // grid's own scroll keeps the presses it claims. No long press: it was a tap, and the
+            // entry opens. Long press: the block is picked up and follows the finger.
             .pointerInput(slot.task.id) {
-                detectTapGestures(
-                    onTap = { openNow.value() },
-                    // The drag detector owns the long press; this only stops it reading as a tap.
-                    onLongPress = { }
-                )
-            }
-            .pointerInput(slot.task.id) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val longPress = awaitLongPressOrCancellation(down.id)
+                    if (longPress == null) {
+                        // Something else took the gesture (the grid scrolling), or the finger came
+                        // up without anything claiming it: only the second one is a tap.
+                        if (currentEvent.changes.none { it.isConsumed }) openNow.value()
+                    } else {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         liftNow.value()
-                    },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        dragNow.value(amount.x, amount.y)
-                    },
-                    onDragEnd = { dropNow.value() },
-                    onDragCancel = { cancelNow.value() }
-                )
+                        // Followed by hand rather than with drag(): the offset is measured from
+                        // the last position seen, so a frame that arrives late still counts the
+                        // whole distance the finger travelled instead of losing a step.
+                        var last = longPress.position
+                        var ended = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val delta = change.position - last
+                            if (delta.x != 0f || delta.y != 0f) {
+                                last = change.position
+                                dragNow.value(delta.x, delta.y)
+                            }
+                            // Checked before the change is consumed: consuming it first would
+                            // make the release read as a cancel and the move would be thrown away.
+                            if (change.changedToUpIgnoreConsumed()) {
+                                change.consume()
+                                ended = true
+                                break
+                            }
+                            change.consume()
+                        }
+                        if (ended) dropNow.value() else cancelNow.value()
+                    }
+                }
             }
             .padding(horizontal = if (narrow) 2.dp else 6.dp, vertical = 1.dp)
             .testTag("calendar_block_${slot.task.id}")
@@ -809,7 +825,8 @@ internal fun WeekTimeGrid(
                         isArabic = isArabic
                     )
                 },
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp)
+                // Along the bottom, clear of the day names it would otherwise cover.
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
             )
         }
     }

@@ -683,7 +683,8 @@ private fun DayTimeline(
                 } else {
                     dragTargetText(preview = landed, dayChanged = false, isArabic = isArabic)
                 },
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp)
+                // Along the bottom, clear of the day's own header.
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
             )
         }
 
