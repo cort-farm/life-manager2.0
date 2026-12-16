@@ -834,9 +834,10 @@ fun TaskFormBottomSheet(
                     if (daysError) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = if (isArabic) "اختر يوماً واحداً على الأقل" else "Pick at least one day",
+                            text = if (isArabic) "اختار يوم واحد على الأقل" else "Pick at least one day",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.error
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("recurrence_days_error")
                         )
                     }
                 }

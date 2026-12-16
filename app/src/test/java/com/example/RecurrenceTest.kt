@@ -210,10 +210,9 @@ class RecurrenceTest {
         // 08:00, snapped to the quarter hour.
         val drop = chipDropTarget(
             finger = Offset(x = 100f, y = 600f),
-            gridTopLeft = Offset(x = 40f, y = 200f),
-            gridWidthPx = 700f,
+            contentTopLeft = Offset(x = 40f, y = 200f),
+            contentWidthPx = 700f,
             contentHeightPx = 1200f,
-            scrollPx = 0f,
             columns = 7,
             rtl = true,
             fromDayIndex = 0
@@ -227,10 +226,9 @@ class RecurrenceTest {
     fun `a chip dropped in the second column from the right is the second day in Arabic`() {
         val drop = chipDropTarget(
             finger = Offset(x = 40f + 700f - 150f, y = 200f),
-            gridTopLeft = Offset(x = 40f, y = 200f),
-            gridWidthPx = 700f,
+            contentTopLeft = Offset(x = 40f, y = 200f),
+            contentWidthPx = 700f,
             contentHeightPx = 1200f,
-            scrollPx = 0f,
             columns = 7,
             rtl = true,
             fromDayIndex = 0
@@ -240,19 +238,20 @@ class RecurrenceTest {
     }
 
     @Test
-    fun `scrolling the grid moves the hour a chip lands on`() {
+    fun `the hour is the hour under the finger once the grid has been scrolled`() {
+        // The drawn day has been scrolled up by 540 pixels, so its top now sits above the window.
         val drop = chipDropTarget(
             // The fourth column of seven, in a left-to-right layout.
             finger = Offset(x = 40f + 350f, y = 200f),
-            gridTopLeft = Offset(x = 40f, y = 200f),
-            gridWidthPx = 700f,
+            contentTopLeft = Offset(x = 40f, y = 200f - 540f),
+            contentWidthPx = 700f,
             contentHeightPx = 1440f,
-            scrollPx = 540f,
             columns = 7,
             rtl = false,
             fromDayIndex = 0
         )
-        // 540 pixels of a 1440-pixel day is nine hours down.
+        // 540 pixels of a 1440-pixel day is nine hours down, and the scroll is already in the
+        // day's own position rather than added on top of it.
         assertEquals(540, drop.minutes)
         assertEquals(3, drop.dayIndex)
     }

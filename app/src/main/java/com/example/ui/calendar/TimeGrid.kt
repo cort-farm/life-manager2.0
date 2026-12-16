@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
@@ -185,32 +186,31 @@ internal data class ChipDrop(val dayIndex: Int, val minutes: Int)
 /**
  * Reads the finger's place over the week grid into a day and a quarter hour.
  *
- * [finger] and [gridTopLeft] are in the same space (the window), [scrollPx] is how far the grid
- * has been scrolled under it, and [contentHeightPx] is the whole day drawn out, so the answer is
- * the hour the chip is actually over rather than the hour of the strip it came from.
+ * [finger] and [contentTopLeft] are in the same space (the window), and [contentTopLeft] is the
+ * drawn day itself rather than the window it is seen through: the day moves up as the grid
+ * scrolls, so its own place already carries the scroll. Measuring against it is what makes the
+ * hour the hour under his finger instead of an hour plus however far the grid had been scrolled.
  */
 internal fun chipDropTarget(
     finger: Offset,
-    gridTopLeft: Offset,
-    gridWidthPx: Float,
+    contentTopLeft: Offset,
+    contentWidthPx: Float,
     contentHeightPx: Float,
-    scrollPx: Float,
     columns: Int,
     rtl: Boolean,
     fromDayIndex: Int
 ): ChipDrop {
-    if (gridWidthPx <= 0f || contentHeightPx <= 0f || columns <= 0) {
+    if (contentWidthPx <= 0f || contentHeightPx <= 0f || columns <= 0) {
         return ChipDrop(dayIndex = fromDayIndex, minutes = 0)
     }
-    val columnPx = gridWidthPx / columns
-    val column = ((finger.x - gridTopLeft.x) / columnPx).toInt().coerceIn(0, columns - 1)
+    val columnPx = contentWidthPx / columns
+    val column = ((finger.x - contentTopLeft.x) / columnPx).toInt().coerceIn(0, columns - 1)
     // The first column is the right one in Arabic, so a column counted from the left is the
     // last day first.
     val index = if (rtl) columns - 1 - column else column
-    val y = finger.y - gridTopLeft.y + scrollPx
     return ChipDrop(
         dayIndex = index.coerceIn(0, columns - 1),
-        minutes = TimeGrid.minutesAt(y, contentHeightPx)
+        minutes = TimeGrid.minutesAt(finger.y - contentTopLeft.y, contentHeightPx)
     )
 }
 
@@ -463,7 +463,10 @@ internal fun DragTargetChip(text: String, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.primary,
         shadowElevation = 4.dp,
-        modifier = modifier.testTag("calendar_drag_target")
+        // The time is one label, so it can be read as the single thing this chip says.
+        modifier = modifier
+            .semantics(mergeDescendants = true) {}
+            .testTag("calendar_drag_target")
     ) {
         Text(
             text = text,
@@ -972,8 +975,10 @@ internal fun WeekTimeGrid(
     // Where a chip picked up from the strip would land, and where the finger is holding it.
     var chipLift by remember { mutableStateOf<ChipLift?>(null) }
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
-    var gridTopLeft by remember { mutableStateOf(Offset.Zero) }
-    var gridWidthPx by remember { mutableStateOf(0f) }
+    // Where the drawn day sits right now, and how big it is: it slides up as the grid scrolls.
+    var dayTopLeft by remember { mutableStateOf(Offset.Zero) }
+    var dayWidthPx by remember { mutableStateOf(0f) }
+    var dayHeightPx by remember { mutableStateOf(0f) }
 
     BoxWithConstraints(
         modifier = modifier.onGloballyPositioned { rootOrigin = it.positionInRoot() }
@@ -1060,10 +1065,9 @@ internal fun WeekTimeGrid(
                     val landing = held?.let {
                         chipDropTarget(
                             finger = it.finger,
-                            gridTopLeft = gridTopLeft,
-                            gridWidthPx = gridWidthPx,
-                            contentHeightPx = with(density) { TimeGrid.totalHeight.toPx() },
-                            scrollPx = scroll.value.toFloat(),
+                            contentTopLeft = dayTopLeft,
+                            contentWidthPx = dayWidthPx,
+                            contentHeightPx = dayHeightPx,
                             columns = days.size,
                             rtl = rtl,
                             fromDayIndex = it.fromDayIndex
@@ -1088,13 +1092,17 @@ internal fun WeekTimeGrid(
                         .weight(1f)
                         .fillMaxHeight()
                         .verticalScroll(scroll)
-                        .onGloballyPositioned {
-                            gridTopLeft = it.positionInRoot()
-                            gridWidthPx = it.size.width.toFloat()
-                        }
                         .testTag("calendar_week_grid")
                 ) {
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .onGloballyPositioned {
+                                dayTopLeft = it.positionInRoot()
+                                dayWidthPx = it.size.width.toFloat()
+                                dayHeightPx = it.size.height.toFloat()
+                            }
+                            .testTag("calendar_week_grid_day")
+                    ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1152,10 +1160,11 @@ internal fun WeekTimeGrid(
         chipLift?.let { held ->
             Box(
                 modifier = Modifier
+                    // Its corner is the finger, so where it is drawn is exactly where he is.
                     .offset {
                         IntOffset(
-                            (held.finger.x - rootOrigin.x - with(density) { 34.dp.toPx() }).toInt(),
-                            (held.finger.y - rootOrigin.y - with(density) { 11.dp.toPx() }).toInt()
+                            (held.finger.x - rootOrigin.x).toInt(),
+                            (held.finger.y - rootOrigin.y).toInt()
                         )
                     }
                     .testTag("calendar_chip_lifted")
@@ -1164,10 +1173,9 @@ internal fun WeekTimeGrid(
             }
             val landing = chipDropTarget(
                 finger = held.finger,
-                gridTopLeft = gridTopLeft,
-                gridWidthPx = gridWidthPx,
-                contentHeightPx = with(density) { TimeGrid.totalHeight.toPx() },
-                scrollPx = scroll.value.toFloat(),
+                contentTopLeft = dayTopLeft,
+                contentWidthPx = dayWidthPx,
+                contentHeightPx = dayHeightPx,
                 columns = days.size,
                 rtl = rtl,
                 fromDayIndex = held.fromDayIndex

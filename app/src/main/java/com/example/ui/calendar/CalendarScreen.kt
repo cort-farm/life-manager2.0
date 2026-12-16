@@ -372,6 +372,7 @@ fun CalendarScreen(
                     tasks = tasksByDay[selectedDay].orEmpty(),
                     overdue = if (CalendarMonth.isSameDay(selectedDay, today)) overdue else emptyList(),
                     isArabic = isArabic,
+                    onCompleteOverdue = { viewModel.toggleTask(it.id) },
                     onMoveOverdueToNow = { moveOverdueToNow(it) },
                     onOpenTask = { editingTask = it },
                     onMoveTask = { task, newDay, newTime -> moveWithUndo(task, newDay, newTime) },
@@ -711,6 +712,7 @@ private fun DayPane(
     overdue: List<Task>,
     isArabic: Boolean,
     onOpenTask: (Task) -> Unit,
+    onCompleteOverdue: (Task) -> Unit,
     onMoveOverdueToNow: (Task) -> Unit,
     onMoveTask: (Task, Long, String?) -> Unit,
     onResizeTask: (Task, Long, String?, Int) -> Unit,
@@ -809,6 +811,7 @@ private fun DayPane(
                 tasks = overdue,
                 isArabic = isArabic,
                 onOpen = onOpenTask,
+                onComplete = onCompleteOverdue,
                 onMoveToNow = onMoveOverdueToNow
             )
         }
@@ -898,19 +901,28 @@ private fun CompletedRow(
 /**
  * The backlog, folded into one row above today: what was left unfinished on an earlier day.
  *
- * Tapping an entry opens it. The single button moves the head of the row, the most recently
- * missed one, to the next quarter hour, and the row marks that entry so it is clear which one
- * the button is about to move. Nothing here when there is nothing behind him.
+ * A repeating entry is one chip, not one per missed day: it says what it is, how many are missed
+ * and when the last one was, and opening it lists the days themselves, each with its own way to
+ * finish it or bring it to now. An entry that does not repeat keeps a chip of its own with its
+ * day. The single button moves the most recently missed occurrence of all, and the red ring marks
+ * the chip that holds it.
  */
 @Composable
 private fun OverdueBand(
     tasks: List<Task>,
     isArabic: Boolean,
+    today: Long = DateTimeUtils.getTodayStartOfDay(),
     onOpen: (Task) -> Unit,
+    onComplete: (Task) -> Unit,
     onMoveToNow: (Task) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val target = tasks.first()
+    val groups = remember(tasks, today) { groupOverdue(tasks) }
+    val newest = tasks.firstOrNull() ?: return
+    // Which series he opened, to see the days inside it.
+    var openSeries by remember(tasks) { mutableStateOf<String?>(null) }
+    val opened = groups.firstOrNull { it.seriesId != null && it.seriesId == openSeries }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -938,7 +950,7 @@ private fun OverdueBand(
                 color = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.error, RoundedCornerShape(10.dp))
-                    .clickable { onMoveToNow(target) }
+                    .clickable { onMoveToNow(newest) }
                     .padding(horizontal = 10.dp, vertical = 4.dp)
                     .testTag("calendar_overdue_move")
             )
@@ -948,9 +960,10 @@ private fun OverdueBand(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.testTag("calendar_overdue_strip")
         ) {
-            items(tasks, key = { it.id }) { task ->
-                val color = CategoryColors.colorFor(task.category)
-                val isTarget = task.id == target.id
+            items(groups, key = { it.seriesId ?: it.newest.id }) { group ->
+                val color = CategoryColors.colorFor(group.newest.category)
+                // The ring sits on the chip that holds the occurrence the button would move.
+                val isTarget = group.tasks.any { it.id == newest.id }
                 Row(
                     modifier = Modifier
                         .background(color.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
@@ -963,29 +976,113 @@ private fun OverdueBand(
                             },
                             shape = RoundedCornerShape(10.dp)
                         )
-                        .clickable { onOpen(task) }
+                        .clickable {
+                            if (group.isSeries) {
+                                openSeries = if (openSeries == group.seriesId) null else group.seriesId
+                            } else {
+                                onOpen(group.newest)
+                            }
+                        }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .testTag("calendar_overdue_${task.id}"),
+                        .testTag(
+                            if (group.isSeries) {
+                                "calendar_overdue_series_${group.seriesId}"
+                            } else {
+                                "calendar_overdue_${group.newest.id}"
+                            }
+                        ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = task.title,
+                        text = if (group.isSeries) {
+                            seriesChipText(group, isArabic, today)
+                        } else {
+                            group.title
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val note = if (task.deadlineAt != null) {
-                        if (isArabic) "فات آخر معاد" else "Deadline passed"
-                    } else {
-                        TimelineLayout.startMinutes(task)?.let { TimeGrid.formatHourMinute(it) }
+                    if (!group.isSeries) {
+                        val note = if (group.newest.deadlineAt != null) {
+                            if (isArabic) "فات آخر معاد" else "Deadline passed"
+                        } else {
+                            TimelineLayout.startMinutes(group.newest)?.let {
+                                TimeGrid.formatHourMinute(it)
+                            }
+                        }
+                        note?.let { text ->
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                    note?.let { text ->
+                }
+            }
+        }
+
+        // The days inside the series he opened: each with its own date, its own way to finish it
+        // and its own way to bring it to now.
+        opened?.let { group ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, top = 4.dp)
+                    .background(
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("calendar_overdue_series_list")
+            ) {
+                group.tasks.forEach { task ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .testTag("calendar_overdue_occurrence_${task.id}"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = CalendarMonth.dayTitle(task.dueDate, isArabic),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = if (isArabic) "تم" else "Done",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier
+                                .background(
+                                    MaterialTheme.colorScheme.primary,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable { onComplete(task) }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .testTag("calendar_overdue_done_${task.id}")
+                        )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = text,
+                            text = if (isArabic) "الآن" else "Now",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier
+                                .background(
+                                    MaterialTheme.colorScheme.error,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .clickable { onMoveToNow(task) }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                .testTag("calendar_overdue_now_${task.id}")
                         )
                     }
                 }

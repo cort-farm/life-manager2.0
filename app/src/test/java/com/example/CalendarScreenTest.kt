@@ -978,7 +978,7 @@ class CalendarScreenTest {
                 id = "daily$index",
                 title = "رياضة الصباح",
                 dueDate = day,
-                dueTime = "07:00",
+                dueTime = "13:00",
                 durationMinutes = 45,
                 category = "صحة",
                 recurrenceType = com.example.model.RecurrenceType.DAILY,
@@ -1073,17 +1073,26 @@ class CalendarScreenTest {
             compose.onAllNodesWithTag("calendar_chip_lifted").fetchSemanticsNodes().isNotEmpty()
         )
 
-        chip.performTouchInput {
-            moveBy(Offset(0f, 40.dp.toPx()))
-            moveBy(Offset(0f, 60.dp.toPx()))
-        }
+        chip.performTouchInput { moveBy(Offset(0f, 40.dp.toPx())) }
+        chip.performTouchInput { moveBy(Offset(0f, 200.dp.toPx())) }
         compose.waitForIdle()
-        // The hour it would take is named while it is still in the air.
+
+        // The hour it would take is named while it is still in the air, and the chip he carries is
+        // drawn at his finger.
+        val firstAnnounced = announcedTime()
+        assertNotNull("the landing time was never shown", firstAnnounced)
+        compose.onNodeWithTag("calendar_chip_lifted").assertExists()
+        screenshot("48-chip-mid-drag")
+
+        // Further down is a later hour: the time follows the finger rather than the strip.
+        chip.performTouchInput { moveBy(Offset(0f, 200.dp.toPx())) }
+        compose.waitForIdle()
+        val secondAnnounced = announcedTime()
+        assertNotNull(secondAnnounced)
         assertTrue(
-            "the landing time was never shown",
-            compose.onAllNodesWithTag("calendar_drag_target").fetchSemanticsNodes().isNotEmpty()
+            "carrying it further down did not make it later: $firstAnnounced then $secondAnnounced",
+            minutesOf(secondAnnounced!!) > minutesOf(firstAnnounced!!)
         )
-        screenshot("43-chip-mid-drag")
 
         chip.performTouchInput { up() }
         compose.waitForIdle()
@@ -1093,10 +1102,164 @@ class CalendarScreenTest {
         }
         val landed = repo.store.value.first { it.id == "chip" }
         assertNotNull("the chip took an hour", landed.dueTime)
-        val minutes = landed.dueTime!!.substringAfter(":").toInt()
-        assertEquals("it landed on a quarter hour", 0, minutes % 15)
+        // It lands on exactly the hour it was announcing under his finger, and on a quarter hour.
+        assertEquals(
+            "it landed at " + landed.dueTime + " after announcing " + secondAnnounced,
+            secondAnnounced,
+            landed.dueTime
+        )
+        assertEquals("it landed on a quarter hour", 0, minutesOf(landed.dueTime!!) % 15)
         // The other entries were not disturbed by carrying it over the grid.
         assertEquals("09:30", repo.store.value.first { it.id == "a" }.dueTime)
-        screenshot("44-chip-dropped")
+        screenshot("49-chip-dropped")
+    }
+
+    /** Chosen days with nothing chosen is refused where the chips are, not saved. */
+    @Test
+    fun chosenDaysWithNoDayChosenIsRefused() {
+        var submitted = 0
+        compose.setContent {
+            contentView = LocalView.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+                    androidx.compose.material3.Surface(
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.background
+                    ) {
+                        com.example.ui.tasks.TaskFormBottomSheet(
+                            embedded = true,
+                            isArabic = true,
+                            initialDueDate = dayOffset(0),
+                            initialDueTime = "10:00",
+                            showDurationField = true,
+                            onDismiss = {},
+                            onSubmit = { _ -> submitted++ }
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("task_title_input").performTextInput("قراءة")
+        // A new entry keeps the long tail folded away, so open it first.
+        compose.onNodeWithTag("task_more_options").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("recurrence_custom").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("submit_task_form_btn").performClick()
+        compose.waitForIdle()
+
+        // Nothing was saved, and the reason is under the day chips.
+        assertEquals("an entry with no days was saved", 0, submitted)
+        compose.onNodeWithTag("recurrence_days_error").performScrollTo().assertExists()
+        compose.onNodeWithText("اختار يوم واحد على الأقل").assertExists()
+        screenshot("44-zero-days-refused")
+
+        // One day is enough.
+        compose.onNodeWithText("السبت").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("submit_task_form_btn").performClick()
+        compose.waitForIdle()
+        assertEquals("one day was not enough to save", 1, submitted)
+    }
+
+    /** A daily repeat can be stopped after a number of times, and the chips are reachable. */
+    @Test
+    fun aDailyRepeatCanEndAfterANumberOfTimes() {
+        val repeating = Task(
+            id = "rep", title = "قراءة يومية", dueDate = dayOffset(0), dueTime = "10:00",
+            recurrenceType = com.example.model.RecurrenceType.DAILY, seriesId = "rep",
+            occurrenceIndex = 1
+        )
+        compose.setContent {
+            contentView = LocalView.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+                    androidx.compose.material3.Surface(
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.background
+                    ) {
+                        com.example.ui.tasks.TaskFormBottomSheet(
+                            embedded = true,
+                            isArabic = true,
+                            taskToEdit = repeating,
+                            showDurationField = true,
+                            onDismiss = {},
+                            onSubmit = { _ -> }
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // The end options are there for a daily repeat, and the sheet scrolls down to them.
+        compose.onNodeWithTag("recurrence_end_after_count").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("recurrence_count_10").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("recurrence_count_value").performScrollTo().assertExists()
+        screenshot("45-daily-end-after-count")
+    }
+
+    /** The overdue band is one chip per series, and opening it lists the missed days. */
+    @Test
+    fun theOverdueBandGroupsARepeatingSeries() {
+        val missed = (1..4).map { back ->
+            Task(
+                id = "miss$back",
+                title = "رياضة الصباح",
+                dueDate = dayOffset(-back),
+                dueTime = "13:00",
+                durationMinutes = 45,
+                category = "صحة",
+                recurrenceType = com.example.model.RecurrenceType.DAILY,
+                seriesId = "gym",
+                occurrenceIndex = 5 - back
+            )
+        }
+        val repo = show(extra = missed, nowMinutes = 20 * 60)
+        compose.onNodeWithTag("calendar_overdue_band").assertExists()
+
+        // One chip for the whole series, saying how many and when the last one was.
+        compose.onNodeWithTag("calendar_overdue_series_gym").assertExists()
+        assertEquals(
+            "the series was listed one day at a time",
+            0,
+            compose.onAllNodesWithTag("calendar_overdue_miss1").fetchSemanticsNodes().size
+        )
+        compose.onNodeWithText("رياضة الصباح · 4 · آخرها امبارح").assertExists()
+        screenshot("46-overdue-grouped")
+
+        // Opening it lists the days themselves, each with its own way to finish it or bring it
+        // to now.
+        compose.onNodeWithTag("calendar_overdue_series_gym").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_overdue_series_list").assertExists()
+        compose.onNodeWithTag("calendar_overdue_occurrence_miss1").assertExists()
+        compose.onNodeWithTag("calendar_overdue_done_miss1").assertExists()
+        compose.onNodeWithTag("calendar_overdue_now_miss1").assertExists()
+        screenshot("47-overdue-grouped-open")
+
+        // Finishing one takes it out of the count.
+        compose.onNodeWithTag("calendar_overdue_done_miss4").performClick()
+        compose.waitForIdle()
+        compose.waitUntil(4_000) {
+            repo.store.value.first { it.id == "miss4" }.isCompleted
+        }
+        compose.onNodeWithText("رياضة الصباح · 3 · آخرها امبارح").assertExists()
+    }
+
+    /** The time the drag is announcing under the finger, or null when nothing is announced. */
+    private fun announcedTime(): String? {
+        val nodes = compose.onAllNodesWithTag("calendar_drag_target").fetchSemanticsNodes()
+        val node = nodes.firstOrNull() ?: return null
+        val texts = node.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.Text) {
+            emptyList()
+        }
+        val text = texts.joinToString(" ") { it.text }.ifBlank { return null }
+        return text.substringBefore(" · ").trim()
+    }
+
+    private fun minutesOf(time: String): Int {
+        val parts = time.split(":")
+        return parts[0].toInt() * 60 + parts[1].toInt()
     }
 }
