@@ -184,6 +184,7 @@ fun TaskFormBottomSheet(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
                 .imePadding()
+                .testTag("task_form_sheet")
         ) {
             // Header
             Row(

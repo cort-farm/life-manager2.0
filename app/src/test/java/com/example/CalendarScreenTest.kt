@@ -218,7 +218,7 @@ class CalendarScreenTest {
             0,
             compose.onAllNodesWithText("الوقت المحدد (اختياري)").fetchSemanticsNodes().size
         )
-        screenshot("01-edit-sheet")
+
 
         // A shorter duration is a shorter block, and the hour it starts at does not move.
         compose.onNodeWithTag("task_duration_60").performScrollTo().performClick()
@@ -229,6 +229,8 @@ class CalendarScreenTest {
         val saved = repo.store.value.first { it.id == "a" }
         assertEquals(60, saved.durationMinutes)
         assertEquals("09:30", saved.dueTime)
+        // The block on the grid is now an hour tall instead of two and a half.
+        screenshot("01-edit-duration-saved")
     }
 
     /** Deleting from the sheet asks nothing, and the snackbar puts the entry back. */
@@ -356,7 +358,7 @@ class CalendarScreenTest {
         compose.mainClock.advanceTimeBy(900)
         compose.waitForIdle()
         compose.onNodeWithTag("task_delete_btn").assertExists()
-        screenshot("09-occasion-sheet")
+        screenshot("09-occasion-day")
 
         assertTrue(repo.store.value.first { it.id == "occ" }.isOccasion)
     }
