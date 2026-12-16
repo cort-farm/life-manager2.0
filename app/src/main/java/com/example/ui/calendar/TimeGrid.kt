@@ -64,6 +64,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -93,6 +95,9 @@ object TimeGrid {
 
     /** The column of hour labels. Shared by the whole week, not repeated per day. */
     val GUTTER_WIDTH: Dp = 44.dp
+
+    /** The widest the hour labels may grow: past this they would wrap or crowd the grid. */
+    const val GUTTER_MAX_FONT_SCALE = 1.3f
 
     /** A block never gets shorter than this, or a 15-minute task would be a line. */
     val MIN_BLOCK_HEIGHT: Dp = 16.dp
@@ -433,27 +438,56 @@ internal fun dragTargetText(preview: DragPreview, dayChanged: Boolean, isArabic:
 /** The hour labels down the side of a grid; it scrolls together with the grid it belongs to. */
 @Composable
 internal fun HourGutter(scroll: ScrollState, modifier: Modifier = Modifier) {
+    val density = LocalDensity.current
     Column(
         modifier = modifier
-            .width(TimeGrid.GUTTER_WIDTH)
+            .width(rememberHourGutterWidth())
             .verticalScroll(scroll)
     ) {
-        repeat(TimeGrid.HOURS_IN_DAY) { hour ->
-            Box(
-                modifier = Modifier
-                    .height(TimeGrid.HOUR_HEIGHT)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.TopCenter
-            ) {
-                Text(
-                    text = TimeGrid.formatHourMinute(hour * 60),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 10.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        // The labels keep their size past the cap: a "23:00" that wraps to two lines is worse
+        // than a label that stops growing.
+        CompositionLocalProvider(
+            LocalDensity provides Density(
+                density = density.density,
+                fontScale = density.fontScale.coerceAtMost(TimeGrid.GUTTER_MAX_FONT_SCALE)
+            )
+        ) {
+            repeat(TimeGrid.HOURS_IN_DAY) { hour ->
+                Box(
+                    modifier = Modifier
+                        .height(TimeGrid.HOUR_HEIGHT)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Text(
+                        text = TimeGrid.formatHourMinute(hour * 60),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 10.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }
+}
+
+/**
+ * The gutter is as wide as its widest label at the capped scale, so the label never wraps and the
+ * grid never eats into it. It stops growing at the cap with the text.
+ */
+@Composable
+internal fun rememberHourGutterWidth(): Dp {
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+    val capped = density.fontScale.coerceAtMost(TimeGrid.GUTTER_MAX_FONT_SCALE)
+    val labelPx = remember(measurer, style, capped, density) {
+        measurer.measure(text = AnnotatedString("23:00"), style = style, maxLines = 1)
+            .size.width * (capped / density.fontScale)
+    }
+    return with(density) { labelPx.toDp() + 10.dp }.coerceIn(TimeGrid.GUTTER_WIDTH, 72.dp)
 }
 
 /**
@@ -799,7 +833,8 @@ internal fun WeekTimeGrid(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     BoxWithConstraints(modifier = modifier) {
-        val columnWidth = (maxWidth - TimeGrid.GUTTER_WIDTH) / days.size
+        val gutter = rememberHourGutterWidth()
+        val columnWidth = (maxWidth - gutter) / days.size
         val drag = remember(dayStarts, columnWidth, rtl) {
             TimeGridDrag(
                 dayStarts = dayStarts,
@@ -844,7 +879,7 @@ internal fun WeekTimeGrid(
                     .fillMaxWidth()
                     .testTag("calendar_week_header")
             ) {
-                Spacer(Modifier.width(TimeGrid.GUTTER_WIDTH))
+                Spacer(Modifier.width(gutter))
                 days.forEachIndexed { index, day ->
                     WeekDayHeader(
                         label = labels[index],
@@ -970,21 +1005,28 @@ private fun WeekDayHeader(
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false
         )
+        // The circle is a floor, not a size: a large font scale makes it grow with its number
+        // rather than clip it.
         Box(
             modifier = Modifier
-                .size(22.dp)
+                .sizeIn(minWidth = 22.dp, minHeight = 22.dp)
                 .background(
                     color = if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent,
                     shape = CircleShape
-                ),
+                )
+                .padding(horizontal = 5.dp, vertical = 1.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = dayOfMonth.toString(),
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1,
+                softWrap = false,
                 color = if (isToday) {
                     MaterialTheme.colorScheme.onPrimary
                 } else {
@@ -1161,7 +1203,7 @@ private fun WeekUntimedRow(
             .height(TimeGrid.UNTIMED_STRIP_HEIGHT)
             .testTag("calendar_week_untimed")
     ) {
-        Spacer(Modifier.width(TimeGrid.GUTTER_WIDTH))
+        Spacer(Modifier.width(rememberHourGutterWidth()))
         days.forEach { day ->
             val start = DateTimeUtils.getStartOfDay(day)
             val untimed = tasksByDay[start].orEmpty()

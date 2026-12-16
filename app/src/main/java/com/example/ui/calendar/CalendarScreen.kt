@@ -908,7 +908,7 @@ private fun DayTimeline(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     BoxWithConstraints(modifier = modifier) {
-        val gridWidth = maxWidth - TimeGrid.GUTTER_WIDTH
+        val gridWidth = maxWidth - rememberHourGutterWidth()
         val drag = remember(day, gridWidth) {
             TimeGridDrag(
                 dayStarts = listOf(day),

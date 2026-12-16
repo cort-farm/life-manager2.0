@@ -75,7 +75,14 @@ class CalendarScreenTest {
         return cal.timeInMillis
     }
 
-    private fun show(extra: List<Task> = emptyList(), fontScale: Float = 1f): FakeRepo {
+    /** Read inside the composition, so one test can walk several font scales. */
+    private val liveFontScale = androidx.compose.runtime.mutableStateOf(1f)
+
+    private fun show(
+        extra: List<Task> = emptyList(),
+        fontScale: Float = 1f,
+        scalable: Boolean = false
+    ): FakeRepo {
         val today = dayOffset(0)
         val repo = FakeRepo(
             listOf(
@@ -119,10 +126,11 @@ class CalendarScreenTest {
         compose.setContent {
             contentView = LocalView.current
             val base = androidx.compose.ui.platform.LocalDensity.current
-            val density = if (fontScale == 1f) {
+            val scale = if (scalable) liveFontScale.value else fontScale
+            val density = if (scale == 1f) {
                 base
             } else {
-                androidx.compose.ui.unit.Density(base.density, fontScale)
+                androidx.compose.ui.unit.Density(base.density, scale)
             }
             CompositionLocalProvider(
                 LocalLayoutDirection provides LayoutDirection.Rtl,
@@ -514,6 +522,24 @@ class CalendarScreenTest {
         compose.onNodeWithTag("calendar_week_untimed").assertExists()
         compose.onNodeWithTag("calendar_week_untimed_x1").assertExists()
         screenshot("24-week-dots")
+    }
+
+    /** The hour labels and the day numbers hold their shape at any font scale. */
+    @Test
+    fun theWeekHeaderAndGutterHoldAtLargeFontScales() {
+        show(scalable = true)
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+        for ((scale, name) in listOf(1.0f to "25-scale-100", 1.3f to "26-scale-130", 2.0f to "27-scale-200")) {
+            liveFontScale.value = scale
+            compose.waitForIdle()
+            screenshot(name)
+            // The label is one line at every scale.
+            compose.onAllNodesWithText("05:00").fetchSemanticsNodes().forEach { node ->
+                val box = node.boundsInRoot
+                assertTrue("05:00 wrapped at " + scale, box.height < box.width)
+            }
+        }
     }
 
     /** The month is a way in: a box opens that day's timeline. */
