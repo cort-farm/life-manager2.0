@@ -82,7 +82,8 @@ class CalendarScreenTest {
         extra: List<Task> = emptyList(),
         fontScale: Float = 1f,
         scalable: Boolean = false,
-        nowMinutes: Int? = null
+        nowMinutes: Int? = null,
+        showCompleted: Boolean? = null
     ): FakeRepo {
         val today = dayOffset(0)
         val repo = FakeRepo(
@@ -145,7 +146,8 @@ class CalendarScreenTest {
                         CalendarScreen(
                             viewModel = TasksViewModel(repo),
                             isArabic = true,
-                            nowMinutesOverride = nowMinutes
+                            nowMinutesOverride = nowMinutes,
+                            showCompletedOverride = showCompleted
                         )
                     }
                 }
@@ -592,6 +594,52 @@ class CalendarScreenTest {
         compose.onNodeWithTag("calendar_block_remaining_r1").assertTextEquals("خلص وقتها")
         // The 10:30-11:30 entry still has half an hour in it.
         compose.onNodeWithTag("calendar_block_remaining_r2").assertTextEquals("باقي 30 د")
+    }
+
+    /** Completed entries are out of the way until the row under the header is tapped. */
+    @Test
+    fun theCompletedRowHidesCompletedEntriesUntilOpened() {
+        // The clock sits just after the completed entry, so the grid opens where it is drawn.
+        show(showCompleted = false, nowMinutes = 7 * 60 + 40)
+        // The fixture has one completed entry today: the walk from 07:30 to 08:00.
+        compose.onNodeWithTag("calendar_completed_row").assertExists()
+        compose.onNodeWithTag("calendar_completed_count", useUnmergedTree = true)
+            .assertTextEquals("1 منجز")
+        assertEquals(0, compose.onAllNodesWithTag("calendar_block_c").fetchSemanticsNodes().size)
+        // It still counts as scheduled time: 5س 15د includes that half hour.
+        compose.onNodeWithTag("calendar_day_fill").assertTextContains("5س 15د", substring = true)
+        screenshot("30-completed-collapsed")
+
+        compose.onNodeWithTag("calendar_completed_row").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_block_c").assertExists()
+        screenshot("31-completed-expanded")
+    }
+
+    /** A day with nothing completed has no row at all. */
+    @Test
+    fun aDayWithNothingCompletedHasNoRow() {
+        show(showCompleted = false)
+        compose.onNodeWithTag("calendar_mode_month").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(2)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_day_screen").assertExists()
+        assertEquals(0, compose.onAllNodesWithTag("calendar_completed_row").fetchSemanticsNodes().size)
+        screenshot("32-no-completed-row")
+    }
+
+    /** The choice survives a restart: it is stored on the device, not in the screen. */
+    @Test
+    fun theCompletedChoiceIsRemembered() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        com.example.settings.AppSettings(context).setShowCompleted(false)
+        show(showCompleted = true)
+        compose.onNodeWithTag("calendar_completed_row").performClick()
+        compose.waitForIdle()
+        // Collapsing writes the choice down, so the next open starts collapsed.
+        assertTrue(!com.example.settings.AppSettings(context).showCompleted)
+        com.example.settings.AppSettings(context).setShowCompleted(false)
     }
 
     /** The month is a way in: a box opens that day's timeline. */

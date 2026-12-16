@@ -42,9 +42,18 @@ class AppSettings(context: Context) {
         prefs.edit().putString(KEY_THEME_MODE, mode.name).apply()
     }
 
+    /** Whether completed entries are shown in the calendar. They are out of the way by default. */
+    val showCompleted: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_COMPLETED, false)
+
+    fun setShowCompleted(show: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_COMPLETED, show).apply()
+    }
+
     companion object {
         private const val PREFS_NAME = "life_manager_app_settings"
         private const val KEY_IS_ARABIC = "is_arabic"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_SHOW_COMPLETED = "show_completed"
     }
 }

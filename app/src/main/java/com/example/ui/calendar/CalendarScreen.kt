@@ -62,9 +62,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import com.example.settings.AppSettings
 import com.example.model.Task
 import com.example.model.TaskKind
 import com.example.ui.tasks.TaskFormBottomSheet
@@ -93,9 +97,17 @@ fun CalendarScreen(
     isArabic: Boolean,
     /** A fixed clock, for renders: the real one is used when this is null. */
     nowMinutesOverride: Int? = null,
+    /** A fixed starting state for the completed entries, for renders. */
+    showCompletedOverride: Boolean? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    // Completed entries are out of the way by default, and the choice is kept on the device.
+    val context = LocalContext.current
+    val settings = remember { AppSettings(context) }
+    var showCompleted by remember {
+        mutableStateOf(showCompletedOverride ?: settings.showCompleted)
+    }
     val today = remember { DateTimeUtils.getTodayStartOfDay() }
 
     var anchor by rememberSaveable { mutableLongStateOf(today) }
@@ -338,6 +350,11 @@ fun CalendarScreen(
                 CalendarMode.DAY -> DayPane(
                     day = selectedDay,
                     nowMinutesOverride = nowMinutesOverride,
+                    showCompleted = showCompleted,
+                    onToggleCompleted = {
+                        showCompleted = !showCompleted
+                        settings.setShowCompleted(showCompleted)
+                    },
                     tasks = tasksByDay[selectedDay].orEmpty(),
                     overdue = if (CalendarMonth.isSameDay(selectedDay, today)) overdue else emptyList(),
                     isArabic = isArabic,
@@ -358,6 +375,7 @@ fun CalendarScreen(
                 CalendarMode.WEEK -> WeekTimeGrid(
                     anchor = anchor,
                     tasksByDay = tasksByDay,
+                    showCompleted = showCompleted,
                     today = today,
                     isArabic = isArabic,
                     onOpenDay = { day ->
@@ -662,6 +680,8 @@ private fun DayBox(
 private fun DayPane(
     day: Long,
     nowMinutesOverride: Int? = null,
+    showCompleted: Boolean = false,
+    onToggleCompleted: () -> Unit = {},
     tasks: List<Task>,
     /** Unfinished entries from earlier days, shown above today's own timeline. */
     overdue: List<Task>,
@@ -679,8 +699,13 @@ private fun DayPane(
     // The progress figure is about things to finish, so occasions are not in it.
     val thingsToDo = tasks.filter { !it.isOccasion }
     val doneCount = thingsToDo.count { it.isCompleted }
-    val unscheduled = remember(tasks) {
-        TimelineLayout.unscheduled(tasks).sortedBy { it.isCompleted }
+    // A completed entry that is collapsed is not drawn, but it still counts in the day's
+    // scheduled figure: the figures are about the plan, not about what is on screen.
+    val drawn = remember(tasks, showCompleted) {
+        if (showCompleted) tasks else tasks.filter { !it.isCompleted }
+    }
+    val unscheduled = remember(drawn) {
+        TimelineLayout.unscheduled(drawn).sortedBy { it.isCompleted }
     }
     val isToday = CalendarMonth.isSameDay(day, DateTimeUtils.getTodayStartOfDay())
 
@@ -743,6 +768,18 @@ private fun DayPane(
             }
         }
 
+        // The completed entries have a line of their own under the header: it is there on a day
+        // that has one, and it never covers the grid or moves it.
+        val completedCount = remember(tasks) { tasks.count { it.isCompleted } }
+        if (completedCount > 0) {
+            CompletedRow(
+                count = completedCount,
+                expanded = showCompleted,
+                isArabic = isArabic,
+                onToggle = onToggleCompleted
+            )
+        }
+
         if (overdue.isNotEmpty()) {
             OverdueBand(
                 tasks = overdue,
@@ -759,7 +796,9 @@ private fun DayPane(
         DayTimeline(
             day = day,
             nowMinutesOverride = nowMinutesOverride,
-            tasks = tasks,
+            // Only what is shown is drawn. The figures above are computed from every entry, so a
+            // hidden completed one still counts as scheduled.
+            tasks = drawn,
             isArabic = isArabic,
             isToday = isToday,
             onOpenTask = onOpenTask,
@@ -787,6 +826,48 @@ private fun DayPane(
             )
         }
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/**
+ * Completed entries are out of the way by default, with one quiet line to bring them back: how
+ * many are hidden, and a chevron that opens them. The line keeps its height either way, so the
+ * grid under it does not move when the count changes.
+ */
+@Composable
+private fun CompletedRow(
+    count: Int,
+    expanded: Boolean,
+    isArabic: Boolean,
+    onToggle: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .clickable { onToggle() }
+            .padding(horizontal = 16.dp)
+            .testTag("calendar_completed_row"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = if (isArabic) "$count منجز" else "$count done",
+            style = MaterialTheme.typography.labelMedium,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.testTag("calendar_completed_count")
+        )
+        Icon(
+            imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .size(16.dp)
+                .testTag("calendar_completed_chevron")
+        )
     }
 }
 

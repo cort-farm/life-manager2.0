@@ -838,6 +838,8 @@ private fun ResizeHandle(
 internal fun WeekTimeGrid(
     anchor: Long,
     tasksByDay: Map<Long, List<Task>>,
+    /** Completed entries follow the same setting as the day: hidden until he opens them. */
+    showCompleted: Boolean = true,
     today: Long,
     isArabic: Boolean,
     onOpenDay: (Long) -> Unit,
@@ -929,6 +931,7 @@ internal fun WeekTimeGrid(
             WeekUntimedRow(
                 days = days,
                 tasksByDay = tasksByDay,
+                showCompleted = showCompleted,
                 today = today,
                 isArabic = isArabic,
                 onOpenTask = onOpenTask,
@@ -1215,6 +1218,7 @@ private fun WeekDayColumn(
 private fun WeekUntimedRow(
     days: List<Long>,
     tasksByDay: Map<Long, List<Task>>,
+    showCompleted: Boolean,
     today: Long,
     isArabic: Boolean,
     onOpenTask: (Task) -> Unit,
@@ -1237,8 +1241,11 @@ private fun WeekUntimedRow(
         Spacer(Modifier.width(rememberHourGutterWidth()))
         days.forEach { day ->
             val start = DateTimeUtils.getStartOfDay(day)
+            // What the strip shows follows the same setting as the day, and the +N counts what
+            // is actually left out, not what was filtered away.
             val untimed = tasksByDay[start].orEmpty()
                 .filter { TimelineLayout.startMinutes(it) == null }
+                .filter { showCompleted || !it.isCompleted }
                 .sortedBy { it.isCompleted }
 
             BoxWithConstraints(
