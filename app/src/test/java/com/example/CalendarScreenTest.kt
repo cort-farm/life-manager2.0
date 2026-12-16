@@ -161,26 +161,55 @@ class CalendarScreenTest {
         return repo
     }
 
-    /** The month is unchanged: boxes with bars, and a box opens its day. */
+    /** The tab opens on today, in the day view, with the current hour in sight. */
     @Test
-    fun monthShowsColoredBarsAndADayOpensOnItsOwnScreen() {
-        val repo = show()
+    fun opensOnTodayInTheDayView() {
+        show()
 
+        // Day is the state it opens in, and the day is today's.
+        compose.onNodeWithTag("calendar_mode_day").assertExists()
+        compose.onNodeWithTag("calendar_day_screen").assertExists()
+        compose.onNodeWithTag("calendar_timeline").assertExists()
+        compose.onNodeWithTag("calendar_title")
+            .assertTextContains(dayOfMonthOffset(0).toString(), substring = true)
+        // The entries are on the hour scale, and the one with no hour is in the strip.
+        compose.onNodeWithTag("calendar_block_a").assertExists()
+        compose.onNodeWithTag("calendar_unscheduled_u").assertExists()
+        screenshot("12-day-open")
+
+        // The same control in its other two states.
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_week_grid").assertExists()
+        screenshot("13-mode-week")
+
+        compose.onNodeWithTag("calendar_mode_month").performClick()
+        compose.waitForIdle()
         compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(0)).assertExists()
+        screenshot("14-mode-month")
+
+        compose.onNodeWithTag("calendar_mode_day").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_day_screen").assertExists()
+    }
+
+    /** The month is a way in: a box opens that day's timeline. */
+    @Test
+    fun aMonthBoxOpensThatDaysTimeline() {
+        show()
+        compose.onNodeWithTag("calendar_mode_month").performClick()
+        compose.waitForIdle()
+
         compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(5)).assertExists()
         screenshot("06-month")
 
-        compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(0)).performClick()
+        compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(5)).performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("calendar_day_screen").assertExists()
-        compose.onNodeWithTag("calendar_timeline").assertExists()
-        // The entry with no hour sits in the strip, not on the grid.
-        compose.onNodeWithTag("calendar_unscheduled_u").assertExists()
-        compose.onNodeWithTag("calendar_block_a").assertExists()
-        compose.onNodeWithTag("calendar_block_c").assertExists()
-        screenshot("07-timeline")
-
-        assertTrue(repo.store.value.first { it.id == "a" }.dueTime == "09:30")
+        // It opened the day he tapped, not today.
+        compose.onNodeWithTag("calendar_title")
+            .assertTextContains(dayOfMonthOffset(5).toString(), substring = true)
+        screenshot("07-day-of-the-box")
     }
 
     /** The week is a real hour grid: shared gutter, one column per day, blocks at their hour. */

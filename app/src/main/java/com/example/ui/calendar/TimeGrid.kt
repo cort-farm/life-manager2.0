@@ -706,7 +706,11 @@ internal fun WeekTimeGrid(
     val todayIndex = remember(days, today) {
         days.indexOfFirst { CalendarMonth.isSameDay(it, today) }
     }
-    val scroll = rememberGridScroll(todayVisible = todayIndex >= 0)
+    val scroll = rememberGridScroll(
+        key = days.first(),
+        openAtMinutes = null,
+        fallbackHour = TimeGrid.initialScrollHour(todayIndex >= 0)
+    )
     val now = rememberNowMinutes()
 
     val dayStarts = remember(days) { days.map { DateTimeUtils.getStartOfDay(it) } }
@@ -1040,20 +1044,33 @@ internal fun UnscheduledStrip(
 }
 
 /**
- * The scroll state both the gutter and the grid share, already scrolled to the hour that matters
+ * The scroll state both the gutter and the grid share, already scrolled to where the day is
  * instead of to midnight. It waits for the grid to be measured before it scrolls, so the first
  * frame is never stuck at the top.
+ *
+ * When [openAtMinutes] is given, that minute is put about a third of the way down the screen, so
+ * the line for the current time sits in view with the hours around it; otherwise the grid opens
+ * at [fallbackHour]. [key] restarts the scroll when the day or the week on screen changes.
  */
 @Composable
-internal fun rememberGridScroll(todayVisible: Boolean): ScrollState {
+internal fun rememberGridScroll(
+    key: Any,
+    openAtMinutes: Int?,
+    fallbackHour: Int
+): ScrollState {
     val scroll = rememberScrollState()
     val density = LocalDensity.current
-    val openAt = remember(todayVisible) { TimeGrid.initialScrollHour(todayVisible) }
 
-    LaunchedEffect(openAt) {
-        val target = with(density) { (TimeGrid.HOUR_HEIGHT * openAt).toPx().toInt() }
-        snapshotFlow { scroll.maxValue }.first { it > 0 }
-        scroll.scrollTo(target.coerceIn(0, scroll.maxValue))
+    LaunchedEffect(key) {
+        val hourPx = with(density) { TimeGrid.HOUR_HEIGHT.toPx() }
+        val viewport = snapshotFlow { scroll.viewportSize }.first { it > 0 }
+        val target = if (openAtMinutes == null) {
+            hourPx * fallbackHour
+        } else {
+            // A third of the screen above the current time leaves the rest of the day below it.
+            hourPx * (openAtMinutes / 60f) - viewport / 3f
+        }
+        scroll.scrollTo(target.toInt().coerceIn(0, scroll.maxValue.coerceAtLeast(0)))
     }
     return scroll
 }

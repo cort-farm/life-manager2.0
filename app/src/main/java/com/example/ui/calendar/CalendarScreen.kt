@@ -89,10 +89,10 @@ fun CalendarScreen(
     val today = remember { DateTimeUtils.getTodayStartOfDay() }
 
     var anchor by rememberSaveable { mutableLongStateOf(today) }
-    // Month or week, in the same tab. He asked for both, switchable.
-    var showWeek by rememberSaveable { mutableStateOf(false) }
-    // The day whose own screen is open, or null while the calendar is showing.
-    var openDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Day, week or month in the same tab, and the day the calendar is on. It opens on today,
+    // on the day itself, because that is the question a calendar answers when it is opened.
+    var mode by rememberSaveable { mutableStateOf(CalendarMode.DAY) }
+    var selectedDay by rememberSaveable { mutableLongStateOf(today) }
 
     // The entry whose sheet is open, from any of the places one is drawn.
     var editingTask by remember { mutableStateOf<Task?>(null) }
@@ -189,170 +189,145 @@ fun CalendarScreen(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        val day = openDay
-        if (day != null) {
-            CalendarDayScreen(
-                day = day,
-                tasks = tasksByDay[day].orEmpty(),
-                isArabic = isArabic,
-                onBack = { openDay = null },
-                onOpenTask = { editingTask = it },
-                onMoveTask = { task, newDay, newTime -> moveWithUndo(task, newDay, newTime) },
-                onResizeTask = { task, newDay, newTime, duration ->
-                    resizeWithUndo(task, newDay, newTime, duration)
-                },
-                onTapMinutes = { minutes -> addingAt = AddAt(day, minutes) },
-                onAddWithoutTime = { addingAt = AddAt(day, NO_TIME) }
-            )
-        } else {
-            Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
 
-                // ── month header ────────────────────────────────────────────
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            // ── header: the arrows page by the unit on screen ────────────────
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = {
+                        when (mode) {
+                            CalendarMode.DAY -> selectedDay = CalendarMonth.addDays(selectedDay, -1)
+                            CalendarMode.WEEK -> anchor = CalendarMonth.addDays(anchor, -7)
+                            CalendarMode.MONTH -> anchor = CalendarMonth.addMonths(anchor, -1)
+                        }
+                    },
+                    modifier = Modifier.testTag("calendar_prev")
                 ) {
-                    IconButton(
-                        onClick = {
-                            anchor = if (showWeek) {
-                                CalendarMonth.addDays(anchor, -7)
-                            } else {
-                                CalendarMonth.addMonths(anchor, -1)
-                            }
-                        },
-                        modifier = Modifier.testTag("calendar_prev_month")
-                    ) {
-                        // The row is RTL, so the first button sits on the right; in RTL a
-                        // "previous" chevron points right, which is what the mirrored arrow draws.
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = if (isArabic) "الشهر السابق" else "Previous month"
-                        )
-                    }
-                    Text(
-                        text = if (showWeek) {
-                            CalendarMonth.weekTitle(anchor, isArabic)
-                        } else {
-                            CalendarMonth.monthTitle(anchor, isArabic)
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f).testTag("calendar_month_title")
+                    // The row is RTL, so the first button sits on the right; in RTL a
+                    // "previous" chevron points right, which is what the mirrored arrow draws.
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = if (isArabic) "السابق" else "Previous"
                     )
-                    IconButton(
-                        onClick = {
-                            anchor = if (showWeek) {
-                                CalendarMonth.addDays(anchor, 7)
-                            } else {
-                                CalendarMonth.addMonths(anchor, 1)
-                            }
-                        },
-                        modifier = Modifier.testTag("calendar_next_month")
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = if (isArabic) "الشهر القادم" else "Next month"
-                        )
-                    }
-                    TextButton(
-                        onClick = { anchor = today },
-                        modifier = Modifier.testTag("calendar_today")
-                    ) {
-                        Text(if (isArabic) "اليوم" else "Today", fontSize = 13.sp)
+                }
+                Text(
+                    text = when (mode) {
+                        CalendarMode.DAY -> CalendarMonth.dayTitle(selectedDay, isArabic)
+                        CalendarMode.WEEK -> CalendarMonth.weekTitle(anchor, isArabic)
+                        CalendarMode.MONTH -> CalendarMonth.monthTitle(anchor, isArabic)
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).testTag("calendar_title")
+                )
+                IconButton(
+                    onClick = {
+                        when (mode) {
+                            CalendarMode.DAY -> selectedDay = CalendarMonth.addDays(selectedDay, 1)
+                            CalendarMode.WEEK -> anchor = CalendarMonth.addDays(anchor, 7)
+                            CalendarMode.MONTH -> anchor = CalendarMonth.addMonths(anchor, 1)
+                        }
+                    },
+                    modifier = Modifier.testTag("calendar_next")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = if (isArabic) "التالي" else "Next"
+                    )
+                }
+            }
+
+            // ── one control for the three views, under the title ─────────────
+            CalendarModeRow(
+                mode = mode,
+                isArabic = isArabic,
+                onSelect = { picked ->
+                    mode = picked
+                    // A day picked from a paged month or week is the day that is on screen.
+                    if (picked == CalendarMode.DAY && !CalendarMonth.isSameMonth(anchor, selectedDay)) {
+                        selectedDay = anchor
                     }
                 }
+            )
 
-                // ── month / week switch ─────────────────────────────────────
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    listOf(false to (if (isArabic) "شهر" else "Month"), true to (if (isArabic) "أسبوع" else "Week"))
-                        .forEach { (week, label) ->
-                            val selected = week == showWeek
+            when (mode) {
+                CalendarMode.DAY -> DayPane(
+                    day = selectedDay,
+                    tasks = tasksByDay[selectedDay].orEmpty(),
+                    isArabic = isArabic,
+                    onOpenTask = { editingTask = it },
+                    onMoveTask = { task, newDay, newTime -> moveWithUndo(task, newDay, newTime) },
+                    onResizeTask = { task, newDay, newTime, duration ->
+                        resizeWithUndo(task, newDay, newTime, duration)
+                    },
+                    onTapMinutes = { minutes -> addingAt = AddAt(selectedDay, minutes) },
+                    onAddWithoutTime = { addingAt = AddAt(selectedDay, NO_TIME) },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
+
+                CalendarMode.WEEK -> WeekTimeGrid(
+                    anchor = anchor,
+                    tasksByDay = tasksByDay,
+                    today = today,
+                    isArabic = isArabic,
+                    onOpenDay = { day ->
+                        selectedDay = day
+                        mode = CalendarMode.DAY
+                    },
+                    onOpenTask = { editingTask = it },
+                    onMoveTask = { task, newDay, newTime -> moveWithUndo(task, newDay, newTime) },
+                    onResizeTask = { task, newDay, newTime, duration ->
+                        resizeWithUndo(task, newDay, newTime, duration)
+                    },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                )
+
+                CalendarMode.MONTH -> {
+                    // The month is a way in: a day opens its timeline, and the boxes keep their
+                    // pills and their overflow count.
+                    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        CalendarMonth.weekdayLabels(isArabic).forEach { label ->
                             Text(
                                 text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier
-                                    .padding(horizontal = 3.dp)
-                                    .background(
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceVariant
-                                        },
-                                        shape = RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { showWeek = week }
-                                    .padding(horizontal = 14.dp, vertical = 5.dp)
-                                    .testTag(if (week) "calendar_mode_week" else "calendar_mode_month")
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                }
-
-                if (showWeek) {
-                    WeekTimeGrid(
-                        anchor = anchor,
-                        tasksByDay = tasksByDay,
-                        today = today,
-                        isArabic = isArabic,
-                        onOpenDay = { openDay = it },
-                        onOpenTask = { editingTask = it },
-                        onMoveTask = { task, newDay, newTime -> moveWithUndo(task, newDay, newTime) },
-                        onResizeTask = { task, newDay, newTime, duration ->
-                            resizeWithUndo(task, newDay, newTime, duration)
-                        },
-                        modifier = Modifier.weight(1f).fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    return@Column
-                }
-
-                // ── weekday header (the month grid needs it; the week labels its own) ──
-                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                    CalendarMonth.weekdayLabels(isArabic).forEach { label ->
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f)
-                        )
                     }
-                }
-
-                // ── the month: six rows of boxes, filling the screen ────────
-                val days = remember(anchor) { CalendarMonth.grid(anchor) }
-                Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    days.chunked(7).forEach { week ->
-                        Row(
-                            modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            week.forEach { cellDay ->
-                                DayBox(
-                                    day = cellDay,
-                                    inMonth = CalendarMonth.isSameMonth(cellDay, anchor),
-                                    isToday = CalendarMonth.isSameDay(cellDay, today),
-                                    tasks = tasksByDay[DateTimeUtils.getStartOfDay(cellDay)].orEmpty(),
-                                    isArabic = isArabic,
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { openDay = DateTimeUtils.getStartOfDay(cellDay) }
-                                )
+                    val days = remember(anchor) { CalendarMonth.grid(anchor) }
+                    Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        days.chunked(7).forEach { week ->
+                            Row(
+                                modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                week.forEach { cellDay ->
+                                    DayBox(
+                                        day = cellDay,
+                                        inMonth = CalendarMonth.isSameMonth(cellDay, anchor),
+                                        isToday = CalendarMonth.isSameDay(cellDay, today),
+                                        tasks = tasksByDay[DateTimeUtils.getStartOfDay(cellDay)].orEmpty(),
+                                        isArabic = isArabic,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = {
+                                            selectedDay = DateTimeUtils.getStartOfDay(cellDay)
+                                            mode = CalendarMode.DAY
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
-
-                Spacer(Modifier.height(4.dp))
             }
+
+            Spacer(Modifier.height(4.dp))
         }
 
         SnackbarHost(
@@ -426,6 +401,63 @@ fun CalendarScreen(
                 addingAt = null
             }
         )
+    }
+}
+
+/** Which of the three views the calendar is showing. */
+private enum class CalendarMode { DAY, WEEK, MONTH }
+
+/**
+ * One control for the three views, under the title: يوم, أسبوع, شهر. It replaces the old two-way
+ * switch and the separate "today" button, so there is one way to change what the calendar shows
+ * and it opens on the day.
+ */
+@Composable
+private fun CalendarModeRow(
+    mode: CalendarMode,
+    isArabic: Boolean,
+    onSelect: (CalendarMode) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        horizontalArrangement = Arrangement.Center
+    ) {
+        listOf(
+            CalendarMode.DAY to (if (isArabic) "يوم" else "Day"),
+            CalendarMode.WEEK to (if (isArabic) "أسبوع" else "Week"),
+            CalendarMode.MONTH to (if (isArabic) "شهر" else "Month")
+        ).forEach { (option, label) ->
+            val selected = option == mode
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier
+                    .padding(horizontal = 3.dp)
+                    .background(
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .clickable { onSelect(option) }
+                    .padding(horizontal = 16.dp, vertical = 5.dp)
+                    .testTag(
+                        when (option) {
+                            CalendarMode.DAY -> "calendar_mode_day"
+                            CalendarMode.WEEK -> "calendar_mode_week"
+                            CalendarMode.MONTH -> "calendar_mode_month"
+                        }
+                    )
+            )
+        }
     }
 }
 
@@ -528,19 +560,18 @@ private fun DayBox(
 }
 
 /**
- * One day on its own screen: the 24 hours of it on the same hour scale as the week, the entries
- * placed at their hours and as tall as they last, the ones without a time in a strip above, and
- * a way back to the month.
+ * Today, or any day he lands on: the 24 hours of it on the same hour scale as the week, the
+ * entries placed at their hours and as tall as they last, and the ones without a time in a strip
+ * above.
  *
  * Tapping an entry opens it. Tapping an empty hour starts one there, so the sheet never asks for
  * a time.
  */
 @Composable
-private fun CalendarDayScreen(
+private fun DayPane(
     day: Long,
     tasks: List<Task>,
     isArabic: Boolean,
-    onBack: () -> Unit,
     onOpenTask: (Task) -> Unit,
     onMoveTask: (Task, Long, String?) -> Unit,
     onResizeTask: (Task, Long, String?, Int) -> Unit,
@@ -561,34 +592,19 @@ private fun CalendarDayScreen(
             .fillMaxSize()
             .testTag("calendar_day_screen")
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.testTag("calendar_day_back")) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = if (isArabic) "رجوع" else "Back"
-                )
-            }
+        if (thingsToDo.isNotEmpty()) {
             Text(
-                text = CalendarMonth.dayTitle(day, isArabic),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
+                text = if (isArabic) {
+                    "تم $doneCount من ${thingsToDo.size}"
+                } else {
+                    "$doneCount of ${thingsToDo.size} done"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .padding(start = 16.dp, top = 2.dp, bottom = 2.dp)
+                    .testTag("calendar_day_progress")
             )
-            if (thingsToDo.isNotEmpty()) {
-                Text(
-                    text = if (isArabic) {
-                        "تم $doneCount من ${thingsToDo.size}"
-                    } else {
-                        "$doneCount of ${thingsToDo.size} done"
-                    },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("calendar_day_progress")
-                )
-            }
         }
 
         if (unscheduled.isNotEmpty()) {
@@ -644,8 +660,13 @@ private fun DayTimeline(
     onTapMinutes: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scroll = rememberGridScroll(todayVisible = isToday)
     val now = rememberNowMinutes()
+    // Today opens with the current hour a third of the way down; any other day opens at eight.
+    val scroll = rememberGridScroll(
+        key = day,
+        openAtMinutes = if (isToday) now else null,
+        fallbackHour = 8
+    )
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
