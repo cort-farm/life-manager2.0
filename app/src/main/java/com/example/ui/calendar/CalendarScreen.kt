@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -213,8 +214,8 @@ fun CalendarScreen(
                 }
         }
 
-        // ── weekday header ──────────────────────────────────────────────────
-        Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        // ── weekday header (the month grid needs it; the week columns label themselves) ──
+        if (!showWeek) Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
             CalendarMonth.weekdayLabels(isArabic).forEach { label ->
                 Text(
                     text = label,
@@ -288,13 +289,13 @@ private fun WeekColumns(
                 compareBy<Task>({ it.isCompleted }, { it.dueTime.orEmpty() }, { it.title })
             )
             val isToday = CalendarMonth.isSameDay(day, today)
-            val shown = dayTasks.take(6)
+            val shown = dayTasks.take(8)
             val extra = dayTasks.size - shown.size
 
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
+                    .heightIn(min = 220.dp, max = 460.dp)
                     .background(
                         color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(10.dp)
@@ -322,20 +323,26 @@ private fun WeekColumns(
                 )
                 Spacer(Modifier.height(3.dp))
                 shown.forEach { task ->
+                    val color = CategoryColors.colorFor(task.category)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 1.dp)
-                            .height(6.dp)
                             .background(
-                                color = if (task.isCompleted) {
-                                    CategoryColors.colorFor(task.category).copy(alpha = 0.3f)
-                                } else {
-                                    CategoryColors.colorFor(task.category)
-                                },
-                                shape = RoundedCornerShape(3.dp)
+                                color = if (task.isCompleted) color.copy(alpha = 0.16f) else color,
+                                shape = RoundedCornerShape(4.dp)
                             )
-                    )
+                            .padding(horizontal = 2.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = task.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (task.isCompleted) color else Color.White,
+                            textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 if (extra > 0) {
                     Text(

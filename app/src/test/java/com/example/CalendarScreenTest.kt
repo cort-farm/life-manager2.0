@@ -145,6 +145,16 @@ class CalendarScreenTest {
         compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(5)).assertExists()
         screenshot("01-month")
 
+        // The week view, from the toggle in the header.
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_week_day_" + dayOfMonthOffset(0)).assertExists()
+        screenshot("02-week")
+
+        // Back to the month, then into a day.
+        compose.onNodeWithTag("calendar_mode_month").performClick()
+        compose.waitForIdle()
+
         // Tapping a box opens that day's own screen: a 24-hour timeline.
         compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(0)).performClick()
         compose.waitForIdle()
@@ -154,13 +164,13 @@ class CalendarScreenTest {
         compose.onNodeWithTag("calendar_unscheduled_u").assertExists()
         compose.onNodeWithTag("calendar_block_a").assertExists()
         compose.onNodeWithTag("calendar_block_c").assertExists()
-        screenshot("02-timeline")
+        screenshot("03-timeline")
 
         // Completion belongs to the task: one tap on its block and it is done.
         compose.onNodeWithTag("calendar_block_a").performClick()
         compose.waitForIdle()
         assertTrue(repo.store.value.first { it.id == "a" }.isCompleted)
-        screenshot("03-timeline-after-tap")
+        screenshot("04-timeline-after-tap")
     }
 
 }
