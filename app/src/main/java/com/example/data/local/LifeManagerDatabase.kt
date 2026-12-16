@@ -25,9 +25,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         GoalCheckEntity::class,
         ChecklistEntity::class,
         TimerSessionEntity::class,
-        TrashItemEntity::class
+        TrashItemEntity::class,
+        RecurrenceSkipEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = false
 )
 abstract class LifeManagerDatabase : RoomDatabase() {
@@ -41,6 +42,9 @@ abstract class LifeManagerDatabase : RoomDatabase() {
     abstract fun goalDao(): GoalDao
     abstract fun checklistDao(): ChecklistDao
     abstract fun timerSessionDao(): TimerSessionDao
+
+    /** The places in a series he deleted on their own, so they are not filled back in. */
+    abstract fun recurrenceSkipDao(): RecurrenceSkipDao
 
     /** Local-only trash for the Files page. Never synced. */
     abstract fun trashDao(): TrashDao
@@ -369,6 +373,26 @@ abstract class LifeManagerDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // A repeating entry is now a series of real entries: one row per occurrence, each
+                // with a place in the series, and a rule that says where the series stops.
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `recurrenceEnd` TEXT NOT NULL DEFAULT 'CONTINUOUS'")
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `recurrenceCount` INTEGER")
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `recurrenceUntil` INTEGER")
+                db.execSQL("ALTER TABLE `tasks` ADD COLUMN `occurrenceIndex` INTEGER NOT NULL DEFAULT 0")
+                // One occurrence he deleted on its own leaves its place behind here, so looking
+                // ahead never puts it back.
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `recurrence_skips` (
+                        `seriesId` TEXT NOT NULL,
+                        `occurrenceIndex` INTEGER NOT NULL,
+                        PRIMARY KEY(`seriesId`, `occurrenceIndex`)
+                    )
+                """.trimIndent())
+            }
+        }
+
         fun getDatabase(context: Context): LifeManagerDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -376,7 +400,7 @@ abstract class LifeManagerDatabase : RoomDatabase() {
                     LifeManagerDatabase::class.java,
                     "life_manager.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19)
                     .build()
                 INSTANCE = instance
                 instance

@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppContainer
 import com.example.data.TaskRepository
+import com.example.model.RecurrenceEnd
+import com.example.model.RecurrenceScope
 import com.example.model.RecurrenceType
 import com.example.model.Task
 import com.example.model.TaskKind
@@ -180,8 +182,9 @@ class TasksViewModel(
                 if (_dayTick.value != today) _dayTick.value = today
             }
         }
-        // A repeating task that was not done on its day moves on to its next scheduled day.
-        viewModelScope.launch { repository.rollOverMissedRecurringTasks() }
+        // A repeating entry is a series of real entries: the ones ahead are written down so the
+        // calendar can show a week or a month before the day arrives.
+        viewModelScope.launch { repository.materializeOccurrences(0L) }
     }
 
     fun refreshCurrentDay() {
@@ -293,14 +296,25 @@ class TasksViewModel(
         _taskToEdit.value = task
     }
 
-    /** Deletes a task straight away. The caller offers an undo, so nothing is confirmed first. */
-    fun deleteTaskNow(taskId: String) {
-        viewModelScope.launch { repository.deleteTask(taskId) }
-    }
+    /**
+     * Deletes an entry straight away. The caller offers an undo, so nothing is confirmed first.
+     * Removing one occurrence of a repeating entry removes just that one unless he said
+     * otherwise. Returns what went, so the undo can put all of it back.
+     */
+    suspend fun deleteTaskNow(
+        taskId: String,
+        scope: RecurrenceScope = RecurrenceScope.THIS_ONLY
+    ): List<Task> = repository.deleteTaskScoped(taskId, scope)
 
-    /** Undo of [deleteTaskNow]: the same task, same id, back where it was. */
-    fun restoreTask(task: Task) {
-        viewModelScope.launch { repository.addTask(task) }
+    /** Undo of [deleteTaskNow]: the same entries, same ids, back where they were. */
+    fun restoreTask(task: Task) = restoreTasks(listOf(task))
+
+    fun restoreTasks(tasks: List<Task>) {
+        if (tasks.isEmpty()) return
+        viewModelScope.launch {
+            tasks.forEach { repository.addTask(it) }
+            repository.materializeOccurrences(0L)
+        }
     }
 
     fun addTask(
@@ -314,7 +328,10 @@ class TasksViewModel(
         recurrenceDays: Set<Int> = emptySet(),
         durationMinutes: Int = 30,
         kind: TaskKind = TaskKind.TASK,
-        deadlineAt: Long? = null
+        deadlineAt: Long? = null,
+        recurrenceEnd: RecurrenceEnd = RecurrenceEnd.CONTINUOUS,
+        recurrenceCount: Int? = null,
+        recurrenceUntil: Long? = null
     ) {
         viewModelScope.launch {
             val days = TaskRecurrence.effectiveDays(recurrenceType, recurrenceDays, dueDate)
@@ -322,6 +339,7 @@ class TasksViewModel(
             val firstDate = if (recurrenceType == RecurrenceType.CUSTOM) {
                 TaskRecurrence.firstOccurrenceOnOrAfter(dueDate, days)
             } else dueDate
+            val repeating = recurrenceType != RecurrenceType.NONE
             val newTask = Task(
                 title = title.trim(),
                 description = description.trim(),
@@ -333,10 +351,24 @@ class TasksViewModel(
                 priority = priority,
                 category = category.trim().ifBlank { "عام" },
                 recurrenceType = recurrenceType,
-                recurrenceDays = days
-            ).let { if (recurrenceType != RecurrenceType.NONE) it.copy(seriesId = it.id) else it }
+                recurrenceDays = days,
+                recurrenceEnd = if (repeating) recurrenceEnd else RecurrenceEnd.CONTINUOUS,
+                recurrenceCount = if (repeating && recurrenceEnd == RecurrenceEnd.AFTER_COUNT) {
+                    (recurrenceCount ?: 10).coerceAtLeast(1)
+                } else null,
+                recurrenceUntil = if (repeating && recurrenceEnd == RecurrenceEnd.ON_DATE) {
+                    recurrenceUntil
+                } else null,
+                occurrenceIndex = if (repeating) 1 else 0
+            ).let { if (repeating) it.copy(seriesId = it.id) else it }
             repository.addTask(newTask)
+            if (repeating) repository.materializeOccurrences(0L)
         }
+    }
+
+    /** Makes sure the occurrences exist as far ahead as [untilDay], for the range on screen. */
+    fun ensureOccurrences(untilDay: Long) {
+        viewModelScope.launch { repository.materializeOccurrences(untilDay) }
     }
 
     /** Saves imported tasks, then reports their ids so the caller can offer Undo. */
@@ -366,15 +398,37 @@ class TasksViewModel(
         kind: TaskKind? = null,
         /** Left out when the caller does not offer a deadline, so an unrelated edit keeps it. */
         deadlineAt: Long? = null,
-        deadlineTouched: Boolean = false
+        deadlineTouched: Boolean = false,
+        recurrenceEnd: RecurrenceEnd? = null,
+        recurrenceCount: Int? = null,
+        recurrenceUntil: Long? = null,
+        /** Which occurrences the change reaches, when the entry repeats. */
+        scope: RecurrenceScope = RecurrenceScope.THIS_ONLY
     ) {
         viewModelScope.launch {
             val current = uiState.value.allTasks.find { it.id == id } ?: return@launch
             val days = TaskRecurrence.effectiveDays(recurrenceType, recurrenceDays, dueDate)
+            val repeating = recurrenceType != RecurrenceType.NONE
             val updated = current.copy(
                 recurrenceType = recurrenceType,
                 recurrenceDays = days,
-                seriesId = if (recurrenceType == RecurrenceType.NONE) null else (current.seriesId ?: current.id),
+                seriesId = if (!repeating) null else (current.seriesId ?: current.id),
+                occurrenceIndex = if (!repeating) 0 else current.occurrenceIndex.coerceAtLeast(1),
+                recurrenceEnd = recurrenceEnd ?: current.recurrenceEnd,
+                recurrenceCount = if (!repeating) {
+                    null
+                } else if ((recurrenceEnd ?: current.recurrenceEnd) == RecurrenceEnd.AFTER_COUNT) {
+                    (recurrenceCount ?: current.recurrenceCount ?: 10).coerceAtLeast(1)
+                } else {
+                    null
+                },
+                recurrenceUntil = if (!repeating) {
+                    null
+                } else if ((recurrenceEnd ?: current.recurrenceEnd) == RecurrenceEnd.ON_DATE) {
+                    recurrenceUntil ?: current.recurrenceUntil
+                } else {
+                    null
+                },
                 title = title.trim(),
                 description = description.trim(),
                 dueDate = dueDate,
@@ -387,7 +441,8 @@ class TasksViewModel(
                 kind = kind ?: current.kind,
                 deadlineAt = if (deadlineTouched) deadlineAt else current.deadlineAt
             )
-            repository.updateTask(updated)
+            repository.updateTaskScoped(updated, scope)
+            if (updated.isSeriesOccurrence) repository.materializeOccurrences(0L)
             _taskToEdit.value = null
         }
     }

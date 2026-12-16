@@ -40,6 +40,12 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE seriesId = :seriesId AND isCompleted = 0 AND dueDate > :afterDate AND syncStatus != 'PENDING_DELETE'")
     suspend fun getPendingInSeriesAfter(seriesId: String, afterDate: Long): List<TaskEntity>
 
+    @Query("SELECT * FROM tasks WHERE seriesId = :seriesId AND syncStatus != 'PENDING_DELETE' ORDER BY dueDate ASC")
+    suspend fun getSeries(seriesId: String): List<TaskEntity>
+
+    @Query("SELECT * FROM tasks WHERE seriesId = :seriesId AND syncStatus != 'PENDING_DELETE' AND occurrenceIndex >= :fromIndex AND id != :exceptId")
+    suspend fun getSeriesFrom(seriesId: String, fromIndex: Int, exceptId: String): List<TaskEntity>
+
     @Query("SELECT COUNT(*) FROM tasks WHERE syncStatus != 'PENDING_DELETE'")
     suspend fun getTaskCount(): Int
 

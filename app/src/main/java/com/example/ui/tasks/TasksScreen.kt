@@ -346,35 +346,43 @@ fun TasksScreen(
                     showAddSheet = false
                     viewModel.setTaskToEdit(null)
                 },
-                onSubmit = { title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays, durationMinutes, kind, deadlineAt ->
+                onSubmit = { form ->
                     if (taskToEdit != null) {
                         viewModel.updateTask(
                             id = taskToEdit!!.id,
-                            title = title,
-                            description = description,
-                            dueDate = dueDate,
-                            dueTime = dueTime,
-                            priority = priority,
-                            category = category,
-                            recurrenceType = recurrenceType,
-                            recurrenceDays = recurrenceDays,
-                            durationMinutes = durationMinutes,
-                            kind = kind,
-                            deadlineAt = deadlineAt,
-                            deadlineTouched = true
+                            title = form.title,
+                            description = form.description,
+                            dueDate = form.dueDate,
+                            dueTime = form.dueTime,
+                            priority = form.priority,
+                            category = form.category,
+                            recurrenceType = form.recurrenceType,
+                            recurrenceDays = form.recurrenceDays,
+                            durationMinutes = form.durationMinutes,
+                            kind = form.kind,
+                            deadlineAt = form.deadlineAt,
+                            deadlineTouched = true,
+                            recurrenceEnd = form.recurrenceEnd,
+                            recurrenceCount = form.recurrenceCount,
+                            recurrenceUntil = form.recurrenceUntil,
+                            scope = form.scope
                         )
                     } else {
                         viewModel.addTask(
-                            title = title,
-                            description = description,
-                            dueDate = dueDate,
-                            dueTime = dueTime,
-                            priority = priority,
-                            category = category,
-                            recurrenceType = recurrenceType,
-                            recurrenceDays = recurrenceDays,
-                            durationMinutes = durationMinutes,
-                            kind = kind
+                            title = form.title,
+                            description = form.description,
+                            dueDate = form.dueDate,
+                            dueTime = form.dueTime,
+                            priority = form.priority,
+                            category = form.category,
+                            recurrenceType = form.recurrenceType,
+                            recurrenceDays = form.recurrenceDays,
+                            durationMinutes = form.durationMinutes,
+                            kind = form.kind,
+                            deadlineAt = form.deadlineAt,
+                            recurrenceEnd = form.recurrenceEnd,
+                            recurrenceCount = form.recurrenceCount,
+                            recurrenceUntil = form.recurrenceUntil
                         )
                     }
                 }

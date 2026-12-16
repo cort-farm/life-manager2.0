@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import com.example.settings.AppSettings
+import com.example.model.RecurrenceScope
 import com.example.model.Task
 import com.example.model.TaskKind
 import com.example.ui.tasks.TaskFormBottomSheet
@@ -122,6 +123,12 @@ fun CalendarScreen(
         mutableLongStateOf(initialDay?.let { DateTimeUtils.getStartOfDay(it) } ?: today)
     }
 
+    // A repeating entry's occurrences are written down ahead of the day they fall on, so paging
+    // to a later week or month fills that range in rather than showing it empty.
+    LaunchedEffect(anchor, mode) {
+        viewModel.ensureOccurrences(CalendarMonth.addDays(anchor, 60))
+    }
+
     // The entry whose sheet is open, from any of the places one is drawn.
     var editingTask by remember { mutableStateOf<Task?>(null) }
     // An entry being added at the hour he tapped: which day, and which minute (NO_TIME: none).
@@ -173,15 +180,19 @@ fun CalendarScreen(
 
     // Deleting from the calendar asks nothing first: it deletes and offers the way back, which
     // is one tap on an entry he just deleted rather than a dialog in front of every delete.
-    fun deleteWithUndo(task: Task) {
+    fun deleteWithUndo(task: Task, howFar: RecurrenceScope = RecurrenceScope.THIS_ONLY) {
         scope.launch {
-            viewModel.deleteTaskNow(task.id)
+            // A repeating entry can take the ones after it too, so the undo puts back whatever
+            // actually went, not just the one that was tapped.
+            val removed = viewModel.deleteTaskNow(task.id, howFar)
             val result = snackbarHostState.showSnackbar(
                 message = if (isArabic) "تم حذف \"${task.title}\"" else "Deleted \"${task.title}\"",
                 actionLabel = if (isArabic) "تراجع" else "Undo",
                 duration = SnackbarDuration.Short
             )
-            if (result == SnackbarResult.ActionPerformed) viewModel.restoreTask(task)
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.restoreTasks(removed.ifEmpty { listOf(task) })
+            }
         }
     }
 
@@ -461,25 +472,31 @@ fun CalendarScreen(
             } else {
                 { done -> if (done != task.isCompleted) viewModel.toggleTask(task.id) }
             },
-            onDelete = {
+            onDelete = { howFar ->
                 editingTask = null
-                deleteWithUndo(task)
+                deleteWithUndo(task, howFar)
             },
             isArabic = isArabic,
             onDismiss = { editingTask = null },
-            onSubmit = { title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays, durationMinutes, kind, deadlineAt ->
+            onSubmit = { form ->
                 viewModel.updateTask(
                     id = task.id,
-                    title = title,
-                    description = description,
-                    dueDate = dueDate,
-                    dueTime = dueTime,
-                    priority = priority,
-                    category = category,
-                    recurrenceType = recurrenceType,
-                    recurrenceDays = recurrenceDays,
-                    durationMinutes = durationMinutes,
-                    kind = kind
+                    title = form.title,
+                    description = form.description,
+                    dueDate = form.dueDate,
+                    dueTime = form.dueTime,
+                    priority = form.priority,
+                    category = form.category,
+                    recurrenceType = form.recurrenceType,
+                    recurrenceDays = form.recurrenceDays,
+                    durationMinutes = form.durationMinutes,
+                    kind = form.kind,
+                    deadlineAt = form.deadlineAt,
+                    deadlineTouched = true,
+                    recurrenceEnd = form.recurrenceEnd,
+                    recurrenceCount = form.recurrenceCount,
+                    recurrenceUntil = form.recurrenceUntil,
+                    scope = form.scope
                 )
                 editingTask = null
             }
@@ -496,18 +513,22 @@ fun CalendarScreen(
             showDurationField = true,
             isArabic = isArabic,
             onDismiss = { addingAt = null },
-            onSubmit = { title, description, dueDate, dueTime, priority, category, recurrenceType, recurrenceDays, durationMinutes, kind, deadlineAt ->
+            onSubmit = { form ->
                 viewModel.addTask(
-                    title = title,
-                    description = description,
-                    dueDate = dueDate,
-                    dueTime = dueTime,
-                    priority = priority,
-                    category = category,
-                    recurrenceType = recurrenceType,
-                    recurrenceDays = recurrenceDays,
-                    durationMinutes = durationMinutes,
-                    kind = kind
+                    title = form.title,
+                    description = form.description,
+                    dueDate = form.dueDate,
+                    dueTime = form.dueTime,
+                    priority = form.priority,
+                    category = form.category,
+                    recurrenceType = form.recurrenceType,
+                    recurrenceDays = form.recurrenceDays,
+                    durationMinutes = form.durationMinutes,
+                    kind = form.kind,
+                    deadlineAt = form.deadlineAt,
+                    recurrenceEnd = form.recurrenceEnd,
+                    recurrenceCount = form.recurrenceCount,
+                    recurrenceUntil = form.recurrenceUntil
                 )
                 addingAt = null
             }

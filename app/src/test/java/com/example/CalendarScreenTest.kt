@@ -15,11 +15,13 @@ import com.example.data.TaskRepository
 import com.example.model.Task
 import com.example.model.TaskKind
 import com.example.model.TaskPriority
+import com.example.ui.calendar.CalendarMonth
 import com.example.ui.calendar.CalendarScreen
 import com.example.ui.tasks.TasksViewModel
 import com.example.util.DateTimeUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -426,7 +428,7 @@ class CalendarScreenTest {
                             isArabic = true,
                             showDurationField = true,
                             onDismiss = {},
-                            onSubmit = { _, _, _, _, _, _, _, _, _, _, _ -> }
+                            onSubmit = { _ -> }
                         )
                     }
                 }
@@ -659,7 +661,7 @@ class CalendarScreenTest {
                             initialDueDate = dayOffset(0),
                             initialDueTime = "10:00",
                             onDismiss = {},
-                            onSubmit = { _, _, _, _, _, _, _, _, _, _, _ -> }
+                            onSubmit = { _ -> }
                         )
                     }
                 }
@@ -912,5 +914,189 @@ class CalendarScreenTest {
         screenshot("09-occasion-day")
 
         assertTrue(repo.store.value.first { it.id == "occ" }.isOccasion)
+    }
+
+    // ── a repeating entry ───────────────────────────────────────────────────
+
+    /** The sheet's repetition control: what it repeats on, and where it stops. */
+    @Test
+    fun theSheetOffersRepetitionAndAnEnd() {
+        val repeating = Task(
+            id = "rep", title = "قراءة يومية", dueDate = dayOffset(0), dueTime = "10:00",
+            recurrenceType = com.example.model.RecurrenceType.DAILY, seriesId = "rep",
+            occurrenceIndex = 1
+        )
+        compose.setContent {
+            contentView = LocalView.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+                    androidx.compose.material3.Surface(
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.background
+                    ) {
+                        com.example.ui.tasks.TaskFormBottomSheet(
+                            embedded = true,
+                            isArabic = true,
+                            taskToEdit = repeating,
+                            showDurationField = true,
+                            onDismiss = {},
+                            onSubmit = { _ -> }
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        // Daily is what the entry already is, and the end options are there with it.
+        compose.onNodeWithTag("recurrence_end_section").assertExists()
+        compose.onNodeWithTag("recurrence_end_continuous").assertExists()
+        compose.onNodeWithTag("recurrence_end_after_count").assertExists()
+        compose.onNodeWithTag("recurrence_end_on_date").assertExists()
+        compose.onNodeWithTag("recurrence_monthly").assertExists()
+        screenshot("38-sheet-repeat-daily")
+
+        // Chosen days, with the days he picked, and an end after a number of times.
+        compose.onNodeWithTag("recurrence_custom").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("recurrence_end_after_count").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("recurrence_count_10").assertExists()
+        screenshot("39-sheet-repeat-days-and-count")
+
+        // And the other way of stopping: on a day of its own.
+        compose.onNodeWithTag("recurrence_end_on_date").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("recurrence_until_chip").assertExists()
+        screenshot("40-sheet-repeat-end-date")
+    }
+
+    /** A daily entry is on every day of the week, and says on each one that it repeats. */
+    @Test
+    fun aDailyEntryShowsOnEveryDayOfTheWeek() {
+        val week = weekDays()
+        val occurrences = week.mapIndexed { index, day ->
+            Task(
+                id = "daily$index",
+                title = "رياضة الصباح",
+                dueDate = day,
+                dueTime = "07:00",
+                durationMinutes = 45,
+                category = "صحة",
+                recurrenceType = com.example.model.RecurrenceType.DAILY,
+                seriesId = "daily",
+                occurrenceIndex = index + 1
+            )
+        }
+        show(extra = occurrences)
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+
+        // One on every day of the week, drawn in the hour grid.
+        week.forEachIndexed { index, _ ->
+            compose.onNodeWithTag("calendar_block_daily$index").assertExists()
+        }
+        screenshot("41-week-daily-entry")
+
+        // The block itself carries the mark that says it comes back, on the day it falls on.
+        val todayIndex = week.indexOfFirst { CalendarMonth.isSameDay(it, dayOffset(0)) }
+        compose.onNodeWithTag("calendar_week_day_" + dayOfMonthOf(week[todayIndex])).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_block_repeat_daily$todayIndex").assertExists()
+        screenshot("42-day-repeat-mark")
+    }
+
+    /** Saving a repeating entry asks which occurrences the change reaches, in the sheet. */
+    @Test
+    fun savingARepeatingEntryAsksHowFarTheChangeGoes() {
+        val repeating = Task(
+            id = "rep", title = "قراءة يومية", dueDate = dayOffset(0), dueTime = "10:00",
+            recurrenceType = com.example.model.RecurrenceType.DAILY, seriesId = "rep",
+            occurrenceIndex = 3
+        )
+        compose.setContent {
+            contentView = LocalView.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+                    androidx.compose.material3.Surface(
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.background
+                    ) {
+                        com.example.ui.tasks.TaskFormBottomSheet(
+                            embedded = true,
+                            isArabic = true,
+                            taskToEdit = repeating,
+                            showDurationField = true,
+                            onDismiss = {},
+                            onSubmit = { _ -> }
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("submit_task_form_btn").performClick()
+        compose.waitForIdle()
+
+        // The question takes the place of the button, in the sheet, with no dialog on top of it.
+        compose.onNodeWithTag("recurrence_scope_question").assertExists()
+        compose.onNodeWithTag("recurrence_scope_this").assertExists()
+        compose.onNodeWithTag("recurrence_scope_after").assertExists()
+        // The save button gives way to the question: one thing to answer, not two screens.
+        assertEquals(
+            "the save button is gone while the question is up",
+            0,
+            compose.onAllNodesWithTag("submit_task_form_btn").fetchSemanticsNodes().size
+        )
+        screenshot("43-scope-question")
+    }
+
+    /** A long press lifts a week chip, and dropping it over the grid gives it that hour. */
+    @Test
+    fun aLiftedWeekChipTakesTheHourItIsDroppedOn() {
+        val repo = show(
+            extra = listOf(
+                Task(
+                    id = "chip", title = "اتصال بالبنك", dueDate = dayOffset(0),
+                    category = "مالية",
+                    recurrenceType = com.example.model.RecurrenceType.DAILY,
+                    seriesId = "chip", occurrenceIndex = 1
+                )
+            )
+        )
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+
+        val chip = compose.onNodeWithTag("calendar_week_untimed_chip")
+        chip.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(800)
+        compose.waitForIdle()
+        assertTrue(
+            "the chip was never lifted",
+            compose.onAllNodesWithTag("calendar_chip_lifted").fetchSemanticsNodes().isNotEmpty()
+        )
+
+        chip.performTouchInput {
+            moveBy(Offset(0f, 40.dp.toPx()))
+            moveBy(Offset(0f, 60.dp.toPx()))
+        }
+        compose.waitForIdle()
+        // The hour it would take is named while it is still in the air.
+        assertTrue(
+            "the landing time was never shown",
+            compose.onAllNodesWithTag("calendar_drag_target").fetchSemanticsNodes().isNotEmpty()
+        )
+        screenshot("43-chip-mid-drag")
+
+        chip.performTouchInput { up() }
+        compose.waitForIdle()
+
+        compose.waitUntil(4_000) {
+            repo.store.value.first { it.id == "chip" }.dueTime != null
+        }
+        val landed = repo.store.value.first { it.id == "chip" }
+        assertNotNull("the chip took an hour", landed.dueTime)
+        val minutes = landed.dueTime!!.substringAfter(":").toInt()
+        assertEquals("it landed on a quarter hour", 0, minutes % 15)
+        // The other entries were not disturbed by carrying it over the grid.
+        assertEquals("09:30", repo.store.value.first { it.id == "a" }.dueTime)
+        screenshot("44-chip-dropped")
     }
 }

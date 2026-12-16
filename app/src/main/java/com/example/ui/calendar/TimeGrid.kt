@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -33,6 +34,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -50,6 +54,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -170,6 +178,41 @@ internal data class DragPreview(
     val day: Long,
     val minutes: Int
 )
+
+/** Where a week chip lands when he lets it go over the grid: a day, and a quarter hour. */
+internal data class ChipDrop(val dayIndex: Int, val minutes: Int)
+
+/**
+ * Reads the finger's place over the week grid into a day and a quarter hour.
+ *
+ * [finger] and [gridTopLeft] are in the same space (the window), [scrollPx] is how far the grid
+ * has been scrolled under it, and [contentHeightPx] is the whole day drawn out, so the answer is
+ * the hour the chip is actually over rather than the hour of the strip it came from.
+ */
+internal fun chipDropTarget(
+    finger: Offset,
+    gridTopLeft: Offset,
+    gridWidthPx: Float,
+    contentHeightPx: Float,
+    scrollPx: Float,
+    columns: Int,
+    rtl: Boolean,
+    fromDayIndex: Int
+): ChipDrop {
+    if (gridWidthPx <= 0f || contentHeightPx <= 0f || columns <= 0) {
+        return ChipDrop(dayIndex = fromDayIndex, minutes = 0)
+    }
+    val columnPx = gridWidthPx / columns
+    val column = ((finger.x - gridTopLeft.x) / columnPx).toInt().coerceIn(0, columns - 1)
+    // The first column is the right one in Arabic, so a column counted from the left is the
+    // last day first.
+    val index = if (rtl) columns - 1 - column else column
+    val y = finger.y - gridTopLeft.y + scrollPx
+    return ChipDrop(
+        dayIndex = index.coerceIn(0, columns - 1),
+        minutes = TimeGrid.minutesAt(y, contentHeightPx)
+    )
+}
 
 /** A block being drawn on empty space, before it becomes an entry. */
 internal data class DraftBlock(
@@ -766,6 +809,24 @@ internal fun TimeBlock(
             )
         }
 
+        // The same kind of mark for a series: a small repeat sign beside the deadline dot, so a
+        // block says it is one of a series without changing what kind of entry it is.
+        if (!narrow && slot.task.isSeriesOccurrence) {
+            Icon(
+                imageVector = Icons.Default.Repeat,
+                contentDescription = null,
+                tint = if (done || occasion) color else Color.White.copy(alpha = 0.9f),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(
+                        start = if (slot.task.deadlineAt != null) 11.dp else 4.dp,
+                        bottom = 1.dp
+                    )
+                    .size(8.dp)
+                    .testTag("calendar_block_repeat_${slot.task.id}")
+            )
+        }
+
         // A quiet grab area on each edge: pulling the bottom makes the block longer, pulling the
         // top moves its start and keeps its end. Thin enough that the tap and the long press
         // still belong to the block itself.
@@ -847,6 +908,36 @@ private fun ResizeHandle(
  * the entry up to drag it to another hour or another day, and the grid opens near the current
  * hour instead of at midnight.
  */
+/** A chip picked up out of the week's strip, and where the finger is holding it. */
+internal data class ChipLift(
+    val task: Task,
+    val fromDayIndex: Int,
+    val finger: Offset
+)
+
+/** The chip he is carrying: his entry's name, in its own colour, above his finger. */
+@Composable
+internal fun LiftedChip(title: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.primary,
+        shadowElevation = 6.dp,
+        modifier = modifier.widthIn(max = 120.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 9.sp,
+            color = MaterialTheme.colorScheme.onPrimary,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+        )
+    }
+}
+
 @Composable
 internal fun WeekTimeGrid(
     anchor: Long,
@@ -878,7 +969,15 @@ internal fun WeekTimeGrid(
     val density = LocalDensity.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
-    BoxWithConstraints(modifier = modifier) {
+    // Where a chip picked up from the strip would land, and where the finger is holding it.
+    var chipLift by remember { mutableStateOf<ChipLift?>(null) }
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var gridTopLeft by remember { mutableStateOf(Offset.Zero) }
+    var gridWidthPx by remember { mutableStateOf(0f) }
+
+    BoxWithConstraints(
+        modifier = modifier.onGloballyPositioned { rootOrigin = it.positionInRoot() }
+    ) {
         val gutter = rememberHourGutterWidth()
         val columnWidth = (maxWidth - gutter) / days.size
         val drag = remember(dayStarts, columnWidth, rtl) {
@@ -948,7 +1047,37 @@ internal fun WeekTimeGrid(
                 today = today,
                 isArabic = isArabic,
                 onOpenTask = onOpenTask,
-                onOpenDay = onOpenDay
+                onOpenDay = onOpenDay,
+                onLiftChip = { task, dayIndex, finger ->
+                    chipLift = ChipLift(task = task, fromDayIndex = dayIndex, finger = finger)
+                },
+                onDragChip = { finger ->
+                    chipLift = chipLift?.copy(finger = finger)
+                },
+                onDropChip = {
+                    val held = chipLift
+                    chipLift = null
+                    val landing = held?.let {
+                        chipDropTarget(
+                            finger = it.finger,
+                            gridTopLeft = gridTopLeft,
+                            gridWidthPx = gridWidthPx,
+                            contentHeightPx = with(density) { TimeGrid.totalHeight.toPx() },
+                            scrollPx = scroll.value.toFloat(),
+                            columns = days.size,
+                            rtl = rtl,
+                            fromDayIndex = it.fromDayIndex
+                        )
+                    }
+                    if (held != null && landing != null) {
+                        onMoveTask(
+                            held.task,
+                            dayStarts[landing.dayIndex],
+                            TimeGrid.formatHourMinute(landing.minutes)
+                        )
+                    }
+                },
+                onCancelChip = { chipLift = null }
             )
 
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -959,6 +1088,10 @@ internal fun WeekTimeGrid(
                         .weight(1f)
                         .fillMaxHeight()
                         .verticalScroll(scroll)
+                        .onGloballyPositioned {
+                            gridTopLeft = it.positionInRoot()
+                            gridWidthPx = it.size.width.toFloat()
+                        }
                         .testTag("calendar_week_grid")
                 ) {
                     Column {
@@ -1011,6 +1144,42 @@ internal fun WeekTimeGrid(
             DraftRangeChip(
                 text = draftRangeText(drawn),
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp)
+            )
+        }
+
+        // A chip lifted out of the strip, carried over the grid: it follows the finger, and the
+        // hour it would take is named under it.
+        chipLift?.let { held ->
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (held.finger.x - rootOrigin.x - with(density) { 34.dp.toPx() }).toInt(),
+                            (held.finger.y - rootOrigin.y - with(density) { 11.dp.toPx() }).toInt()
+                        )
+                    }
+                    .testTag("calendar_chip_lifted")
+            ) {
+                LiftedChip(title = held.task.title)
+            }
+            val landing = chipDropTarget(
+                finger = held.finger,
+                gridTopLeft = gridTopLeft,
+                gridWidthPx = gridWidthPx,
+                contentHeightPx = with(density) { TimeGrid.totalHeight.toPx() },
+                scrollPx = scroll.value.toFloat(),
+                columns = days.size,
+                rtl = rtl,
+                fromDayIndex = held.fromDayIndex
+            )
+            DragTargetChip(
+                text = TimeGrid.formatHourMinute(landing.minutes) +
+                    if (landing.dayIndex != held.fromDayIndex) {
+                        " · " + CalendarMonth.dayTitle(dayStarts[landing.dayIndex], isArabic)
+                    } else {
+                        ""
+                    },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
             )
         }
 
@@ -1235,7 +1404,12 @@ private fun WeekUntimedRow(
     today: Long,
     isArabic: Boolean,
     onOpenTask: (Task) -> Unit,
-    onOpenDay: (Long) -> Unit
+    onOpenDay: (Long) -> Unit,
+    /** A chip held down and picked up, with the day it came from and where the finger is. */
+    onLiftChip: (Task, Int, Offset) -> Unit,
+    onDragChip: (Offset) -> Unit,
+    onDropChip: () -> Unit,
+    onCancelChip: () -> Unit
 ) {
     val measurer = rememberTextMeasurer()
     val wordStyle = MaterialTheme.typography.labelSmall.copy(
@@ -1252,7 +1426,7 @@ private fun WeekUntimedRow(
             .testTag("calendar_week_untimed")
     ) {
         Spacer(Modifier.width(rememberHourGutterWidth()))
-        days.forEach { day ->
+        days.forEachIndexed { dayIndex, day ->
             val start = DateTimeUtils.getStartOfDay(day)
             // What the strip shows follows the same setting as the day, and the +N counts what
             // is actually left out, not what was filtered away.
@@ -1288,7 +1462,11 @@ private fun WeekUntimedRow(
                                 words = fits[task] == true,
                                 overdue = !task.isCompleted &&
                                     DateTimeUtils.getStartOfDay(task.dueDate) < today,
-                                onClick = { onOpenTask(task) }
+                                onClick = { onOpenTask(task) },
+                                onLift = { finger -> onLiftChip(task, dayIndex, finger) },
+                                onDragTo = onDragChip,
+                                onDrop = onDropChip,
+                                onCancel = onCancelChip
                             )
                         }
                         val extra = untimed.size - shown.size
@@ -1316,6 +1494,10 @@ private fun WeekUntimedRow(
                                     overdue = !task.isCompleted &&
                                         DateTimeUtils.getStartOfDay(task.dueDate) < today,
                                     onClick = { onOpenTask(task) },
+                                    onLift = { finger -> onLiftChip(task, dayIndex, finger) },
+                                    onDragTo = onDragChip,
+                                    onDrop = onDropChip,
+                                    onCancel = onCancelChip,
                                     modifier = Modifier.width(14.dp)
                                 )
                             }
@@ -1367,6 +1549,11 @@ private fun WeekUntimedMark(
     words: Boolean,
     overdue: Boolean,
     onClick: () -> Unit,
+    /** A long press picks the chip up; from there the finger carries it over the grid. */
+    onLift: (Offset) -> Unit,
+    onDragTo: (Offset) -> Unit,
+    onDrop: () -> Unit,
+    onCancel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val color = CategoryColors.colorFor(task.category)
@@ -1374,20 +1561,50 @@ private fun WeekUntimedMark(
     val done = task.isCompleted
     val haptics = LocalHapticFeedback.current
 
+    // The mark's own place on the screen, so the finger's position can be read against the grid
+    // rather than against a cell 16dp tall.
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    val pickUpGesture = Modifier
+        .onGloballyPositioned { rootOrigin = it.positionInRoot() }
+        .pointerInput(task.id) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val longPress = awaitLongPressOrCancellation(down.id)
+                if (longPress == null) {
+                    // No long press: it was a tap, and the entry opens.
+                    val up = waitForUpOrCancellation()
+                    if (up != null) {
+                        up.consume()
+                        onClick()
+                    }
+                } else {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLift(rootOrigin + longPress.position)
+                    var dropped = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        onDragTo(rootOrigin + change.position)
+                        // Read before it is consumed: consuming first would make the release
+                        // look like a cancel and the time would be thrown away.
+                        if (change.changedToUpIgnoreConsumed()) {
+                            change.consume()
+                            dropped = true
+                            break
+                        }
+                        change.consume()
+                    }
+                    if (dropped) onDrop() else onCancel()
+                }
+            }
+        }
+
     if (!words) {
         Box(
             modifier = modifier
                 .fillMaxWidth()
                 .height(16.dp)
-                .pointerInput(task.id) {
-                    detectTapGestures(
-                        onTap = { onClick() },
-                        onLongPress = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onClick()
-                        }
-                    )
-                }
+                .then(pickUpGesture)
                 .testTag("calendar_week_untimed_${task.id}"),
             contentAlignment = Alignment.Center
         ) {
@@ -1427,15 +1644,7 @@ private fun WeekUntimedMark(
                 color = if (overdue) MaterialTheme.colorScheme.error else color,
                 shape = RoundedCornerShape(4.dp)
             )
-            .pointerInput(task.id) {
-                detectTapGestures(
-                    onTap = { onClick() },
-                    onLongPress = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onClick()
-                    }
-                )
-            }
+            .then(pickUpGesture)
             .padding(horizontal = 2.dp, vertical = 1.dp)
             .testTag("calendar_week_untimed_${task.id}")
     ) {
@@ -1460,6 +1669,18 @@ private fun WeekUntimedMark(
                     .size(4.dp)
                     .background(if (occasion || done) color else Color.White.copy(alpha = 0.9f), CircleShape)
                     .testTag("calendar_week_untimed_deadline_${task.id}")
+            )
+        }
+        // And the mark that says it comes back: one of a series, next to the deadline dot.
+        if (task.isSeriesOccurrence) {
+            Icon(
+                imageVector = Icons.Default.Repeat,
+                contentDescription = null,
+                tint = if (occasion || done) color else Color.White.copy(alpha = 0.9f),
+                modifier = Modifier
+                    .padding(start = 3.dp)
+                    .size(7.dp)
+                    .testTag("calendar_week_untimed_repeat_${task.id}")
             )
         }
     }

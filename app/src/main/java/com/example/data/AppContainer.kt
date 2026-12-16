@@ -88,7 +88,7 @@ object AppContainer {
                     val db = databaseOverride ?: LifeManagerDatabase.getDatabase(context.applicationContext)
                     _database = db
                     val tombstoneDao = db.syncTombstoneDao()
-                    _taskRepository = RoomTaskRepository(db.taskDao(), tombstoneDao)
+                    _taskRepository = RoomTaskRepository(db.taskDao(), tombstoneDao, db.recurrenceSkipDao())
                     _habitRepository = RoomHabitRepository(db.habitDao(), context.applicationContext, tombstoneDao)
                     _dataRepository = RoomDataRepository(db.folderDao(), db.textCardDao(), tombstoneDao, db.checklistDao())
                     _surveyRepository = RoomSurveyRepository(db.surveyDao(), tombstoneDao)

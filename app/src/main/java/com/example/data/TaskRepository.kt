@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.model.RecurrenceScope
 import com.example.model.Task
 import com.example.model.TaskPriority
 import com.example.util.DateTimeUtils
@@ -16,8 +17,23 @@ interface TaskRepository {
     suspend fun deleteTask(taskId: String)
     suspend fun toggleTaskCompletion(taskId: String)
 
-    /** Moves unfinished repeating tasks whose day has passed to their next scheduled day. */
-    suspend fun rollOverMissedRecurringTasks() {}
+    /**
+     * Writes down the occurrences of every repeating entry up to [untilDay], and at least as far
+     * ahead as the calendar can be paged. A repository that keeps series does this itself.
+     */
+    suspend fun materializeOccurrences(untilDay: Long = 0L) {}
+
+    /** Saves an entry, saying whether a change to a repeating one reaches the ones after it. */
+    suspend fun updateTaskScoped(task: Task, scope: RecurrenceScope) = updateTask(task)
+
+    /**
+     * Removes an entry, saying whether removing a repeating one takes the ones after it too.
+     * Returns what it removed, so the caller can offer the way back.
+     */
+    suspend fun deleteTaskScoped(taskId: String, scope: RecurrenceScope): List<Task> {
+        deleteTask(taskId)
+        return emptyList()
+    }
 }
 
 class InMemoryTaskRepository : TaskRepository {

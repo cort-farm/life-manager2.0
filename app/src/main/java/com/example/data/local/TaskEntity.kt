@@ -2,6 +2,7 @@ package com.example.data.local
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import com.example.model.RecurrenceEnd
 import com.example.model.RecurrenceType
 import com.example.model.Task
 import com.example.model.TaskKind
@@ -39,7 +40,15 @@ data class TaskEntity(
     val syncStatus: String = SyncStatus.PENDING_SYNC.name,
     val recurrenceType: String = "NONE",
     val recurrenceDays: String = "", // comma separated Calendar day numbers, e.g. "1,4,5"
-    val seriesId: String? = null
+    val seriesId: String? = null,
+    /** CONTINUOUS, AFTER_COUNT or ON_DATE. */
+    val recurrenceEnd: String = "CONTINUOUS",
+    /** How many occurrences the series holds in all, the first one included. */
+    val recurrenceCount: Int? = null,
+    /** The last day an occurrence may fall on. */
+    val recurrenceUntil: Long? = null,
+    /** Where this entry sits in its series, from one. Zero when it does not repeat. */
+    val occurrenceIndex: Int = 0
 )
 
 fun parseRecurrenceDays(csv: String?): Set<Int> =
@@ -67,7 +76,11 @@ fun TaskEntity.toDomain(): Task = Task(
     category = category,
     recurrenceType = RecurrenceType.fromName(recurrenceType),
     recurrenceDays = parseRecurrenceDays(recurrenceDays),
-    seriesId = seriesId
+    seriesId = seriesId,
+    recurrenceEnd = RecurrenceEnd.fromName(recurrenceEnd),
+    recurrenceCount = recurrenceCount,
+    recurrenceUntil = recurrenceUntil,
+    occurrenceIndex = occurrenceIndex
 )
 
 fun Task.toEntity(
@@ -91,5 +104,9 @@ fun Task.toEntity(
     syncStatus = syncStatus.name,
     recurrenceType = recurrenceType.name,
     recurrenceDays = recurrenceDays.toRecurrenceCsv(),
-    seriesId = seriesId
+    seriesId = seriesId,
+    recurrenceEnd = recurrenceEnd.name,
+    recurrenceCount = recurrenceCount,
+    recurrenceUntil = recurrenceUntil,
+    occurrenceIndex = occurrenceIndex
 )

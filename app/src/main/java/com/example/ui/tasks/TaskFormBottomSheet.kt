@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -66,6 +67,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.RecurrenceEnd
+import com.example.model.RecurrenceScope
 import com.example.model.RecurrenceType
 import com.example.model.Task
 import com.example.model.TaskKind
@@ -74,6 +77,32 @@ import com.example.model.TaskPriority
 import com.example.util.DateTimeUtils
 import java.util.Calendar
 import java.util.Locale
+
+/**
+ * Everything the form collected, so the sheet can hand it over in one piece and ask which
+ * occurrences a change reaches on the way out.
+ */
+data class TaskFormSubmission(
+    val title: String,
+    val description: String,
+    val dueDate: Long,
+    val dueTime: String?,
+    val priority: TaskPriority,
+    val category: String,
+    val recurrenceType: RecurrenceType,
+    val recurrenceDays: Set<Int>,
+    val durationMinutes: Int,
+    val kind: TaskKind,
+    /** The moment it turns late, or null when it has no deadline of its own. */
+    val deadlineAt: Long?,
+    val recurrenceEnd: RecurrenceEnd,
+    /** How many occurrences in all, for a series that ends after a number of times. */
+    val recurrenceCount: Int?,
+    /** The last day an occurrence may fall on, for a series that ends on a date. */
+    val recurrenceUntil: Long?,
+    /** Which occurrences the change reaches. Only a repeating entry has more than one. */
+    val scope: RecurrenceScope
+)
 
 enum class QuickDateOption(val titleAr: String, val titleEn: String) {
     TODAY("اليوم", "Today"),
@@ -102,24 +131,14 @@ fun TaskFormBottomSheet(
     embedded: Boolean = false,
     /** Marks the task done without leaving the sheet; the calendar used a tap for this. */
     onToggleDone: ((Boolean) -> Unit)? = null,
-    /** Deletes the task. The caller offers an undo, so this asks nothing first. */
-    onDelete: (() -> Unit)? = null,
+    /**
+     * Deletes the entry. The caller offers an undo, so this asks nothing first; the scope says
+     * whether removing one occurrence of a repeating entry takes the ones after it too.
+     */
+    onDelete: ((RecurrenceScope) -> Unit)? = null,
     isArabic: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (
-        title: String,
-        description: String,
-        dueDate: Long,
-        dueTime: String?,
-        priority: TaskPriority,
-        category: String,
-        recurrenceType: RecurrenceType,
-        recurrenceDays: Set<Int>,
-        durationMinutes: Int,
-        kind: TaskKind,
-        /** The moment it turns late, or null when it has no deadline of its own. */
-        deadlineAt: Long?
-    ) -> Unit
+    onSubmit: (TaskFormSubmission) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -203,6 +222,69 @@ fun TaskFormBottomSheet(
     }
     var daysError by remember { mutableStateOf(false) }
 
+    // Where the repetition stops. It only appears once the entry repeats.
+    var recurrenceEnd by remember {
+        mutableStateOf(taskToEdit?.recurrenceEnd ?: RecurrenceEnd.CONTINUOUS)
+    }
+    var recurrenceCount by remember { mutableStateOf(taskToEdit?.recurrenceCount ?: 10) }
+    var recurrenceUntil by remember {
+        mutableLongStateOf(
+            taskToEdit?.recurrenceUntil ?: Calendar.getInstance().apply {
+                timeInMillis = DateTimeUtils.getStartOfDay(presetDate ?: DateTimeUtils.getTodayStartOfDay())
+                add(Calendar.DAY_OF_MONTH, 30)
+            }.timeInMillis
+        )
+    }
+    var showEndDatePicker by remember { mutableStateOf(false) }
+
+    // Which occurrences a save or a delete reaches. He is asked here, in the sheet he is already
+    // looking at, not in a dialog on top of it.
+    var askingSaveScope by remember { mutableStateOf(false) }
+    var askingDeleteScope by remember { mutableStateOf(false) }
+
+    /** Hands the form over, saying which occurrences the change reaches. */
+    fun submit(scope: RecurrenceScope) {
+        if (submitting) return
+        submitting = true
+        onSubmit(
+            TaskFormSubmission(
+                title = title,
+                description = description,
+                dueDate = selectedDueDate,
+                dueTime = dueTime.ifBlank { null },
+                priority = priority,
+                category = category,
+                recurrenceType = recurrenceType,
+                recurrenceDays = if (recurrenceType == RecurrenceType.CUSTOM) customDays else emptySet(),
+                durationMinutes = durationMinutes,
+                kind = kind,
+                deadlineAt = if (deadlineOn) deadlineAt else null,
+                recurrenceEnd = recurrenceEnd,
+                recurrenceCount = if (recurrenceEnd == RecurrenceEnd.AFTER_COUNT) recurrenceCount else null,
+                recurrenceUntil = if (recurrenceEnd == RecurrenceEnd.ON_DATE) recurrenceUntil else null,
+                scope = scope
+            )
+        )
+        onDismiss()
+    }
+
+    /** True when everything the form would save makes sense; says so where the problem is. */
+    fun formIsValid(): Boolean {
+        if (title.isBlank()) {
+            titleError = true
+            return false
+        }
+        if (recurrenceType == RecurrenceType.CUSTOM && customDays.isEmpty()) {
+            daysError = true
+            return false
+        }
+        if (deadlineOn && startMoment()?.let { deadlineAt < it } == true) {
+            deadlineError = true
+            return false
+        }
+        return true
+    }
+
     // Calendar.SUNDAY(1) .. Calendar.SATURDAY(7)
     val daysInfo = if (isArabic) {
         listOf(
@@ -254,7 +336,14 @@ fun TaskFormBottomSheet(
             // Editing a task from the calendar offers delete right here, where he is looking.
             if (onDelete != null) {
                 TextButton(
-                    onClick = onDelete,
+                    onClick = {
+                        // A repeating entry asks whether this one goes or this one and the rest.
+                        if (taskToEdit?.isSeriesOccurrence == true) {
+                            askingDeleteScope = true
+                        } else {
+                            onDelete?.invoke(RecurrenceScope.THIS_ONLY)
+                        }
+                    },
                     modifier = Modifier.testTag("task_delete_btn")
                 ) {
                     Icon(
@@ -764,6 +853,111 @@ fun TaskFormBottomSheet(
                 )
             }
 
+            if (recurrenceType == RecurrenceType.MONTHLY) {
+                val dayOfMonth = Calendar.getInstance().apply { timeInMillis = selectedDueDate }
+                    .get(Calendar.DAY_OF_MONTH)
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = if (isArabic) {
+                        "تتكرر كل شهر يوم $dayOfMonth، والشهور اللي ملهاش يوم $dayOfMonth بتتخطى"
+                    } else {
+                        "Repeats on day $dayOfMonth of every month; months without it are skipped"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("recurrence_monthly_note")
+                )
+            }
+
+            // Where the repetition stops: never, after a number of times, or on a day.
+            AnimatedVisibility(visible = recurrenceType != RecurrenceType.NONE) {
+                Column(modifier = Modifier.testTag("recurrence_end_section")) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = if (isArabic) "ينتهي" else "Ends",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        RecurrenceEnd.values().forEach { option ->
+                            FilterChip(
+                                selected = recurrenceEnd == option,
+                                onClick = { recurrenceEnd = option },
+                                label = { Text(if (isArabic) option.titleAr else option.titleEn) },
+                                modifier = Modifier.testTag("recurrence_end_" + option.name.lowercase()),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                        }
+                    }
+
+                    if (recurrenceEnd == RecurrenceEnd.AFTER_COUNT) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (isArabic) "عدد المرات" else "How many times",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = recurrenceCount.toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.testTag("recurrence_count_value")
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(5, 10, 20, 30).forEach { option ->
+                                FilterChip(
+                                    selected = recurrenceCount == option,
+                                    onClick = { recurrenceCount = option },
+                                    label = { Text(option.toString()) },
+                                    modifier = Modifier.testTag("recurrence_count_$option"),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (recurrenceEnd == RecurrenceEnd.ON_DATE) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = { showEndDatePicker = true },
+                            modifier = Modifier.testTag("recurrence_until_chip"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DateRange,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isArabic) {
+                                    "آخر يوم: " + DateTimeUtils.formatShortDate(recurrenceUntil, true)
+                                } else {
+                                    "Last day: " + DateTimeUtils.formatShortDate(recurrenceUntil, false)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(18.dp))
 
             if (!hideTimeField) {
@@ -904,56 +1098,62 @@ fun TaskFormBottomSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Action Button
-            Button(
-                onClick = {
-                    if (submitting) return@Button
-                    if (title.isBlank()) {
-                        titleError = true
-                    } else if (recurrenceType == RecurrenceType.CUSTOM && customDays.isEmpty()) {
-                        daysError = true
-                    } else if (deadlineOn && startMoment()?.let { deadlineAt < it } == true) {
-                        // A deadline before the start is not a deadline: say so where it is set.
-                        deadlineError = true
-                    } else {
-                        submitting = true
-                        onSubmit(
-                            title,
-                            description,
-                            selectedDueDate,
-                            dueTime.ifBlank { null },
-                            priority,
-                            category,
-                            recurrenceType,
-                            if (recurrenceType == RecurrenceType.CUSTOM) customDays else emptySet(),
-                            durationMinutes,
-                            kind,
-                            if (deadlineOn) deadlineAt else null
-                        )
-                        onDismiss()
-                    }
-                },
-                enabled = !submitting,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("submit_task_form_btn"),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary
-                )
-            ) {
-                Icon(if (isEditing) Icons.Default.Check else Icons.Default.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = if (isEditing) {
-                        if (isArabic) "حفظ التعديلات" else "Save Changes"
-                    } else {
-                        if (isArabic) "إضافة المهمة" else "Create Task"
+            if (askingSaveScope || askingDeleteScope) {
+                RecurrenceScopeQuestion(
+                    deleting = askingDeleteScope,
+                    isArabic = isArabic,
+                    onCancel = {
+                        askingSaveScope = false
+                        askingDeleteScope = false
                     },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
+                    onPick = { picked ->
+                        val deleting = askingDeleteScope
+                        askingSaveScope = false
+                        askingDeleteScope = false
+                        if (deleting) {
+                            onDelete?.invoke(picked)
+                            onDismiss()
+                        } else {
+                            submit(picked)
+                        }
+                    }
                 )
+            } else {
+                // Action Button
+                Button(
+                    onClick = {
+                        if (submitting) return@Button
+                        if (!formIsValid()) return@Button
+                        // A repeating entry asks which occurrences the change reaches, here in
+                        // the sheet rather than in a dialog on top of it.
+                        if (isEditing && taskToEdit?.isSeriesOccurrence == true) {
+                            askingSaveScope = true
+                        } else {
+                            submit(RecurrenceScope.THIS_ONLY)
+                        }
+                    },
+                    enabled = !submitting,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("submit_task_form_btn"),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary
+                    )
+                ) {
+                    Icon(if (isEditing) Icons.Default.Check else Icons.Default.Add, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (isEditing) {
+                            if (isArabic) "حفظ التعديلات" else "Save Changes"
+                        } else {
+                            if (isArabic) "إضافة المهمة" else "Create Task"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                }
             }
         }
     }
@@ -1066,6 +1266,104 @@ fun TaskFormBottomSheet(
             }
         ) {
             DatePicker(state = datePickerState)
+        }
+    }
+
+    // The last day the repetition may fall on.
+    if (showEndDatePicker) {
+        val endState = rememberDatePickerState(initialSelectedDateMillis = recurrenceUntil)
+        DatePickerDialog(
+            onDismissRequest = { showEndDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    endState.selectedDateMillis?.let { picked ->
+                        recurrenceUntil = DateTimeUtils.getStartOfDay(picked)
+                    }
+                    showEndDatePicker = false
+                }) { Text(if (isArabic) "تأكيد" else "OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndDatePicker = false }) {
+                    Text(if (isArabic) "إلغاء" else "Cancel")
+                }
+            }
+        ) {
+            DatePicker(state = endState)
+        }
+    }
+}
+
+/**
+ * The one question a repeating entry asks when it is saved or deleted: this occurrence on its
+ * own, or this one and the ones still to come. It takes the place of the save button, so the
+ * answer is a tap where his thumb already is.
+ */
+@Composable
+private fun RecurrenceScopeQuestion(
+    deleting: Boolean,
+    isArabic: Boolean,
+    onCancel: () -> Unit,
+    onPick: (RecurrenceScope) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag(if (deleting) "recurrence_delete_scope_question" else "recurrence_scope_question")
+    ) {
+        Text(
+            text = when {
+                deleting && isArabic -> "تحذف إيه؟"
+                deleting -> "What should be deleted?"
+                isArabic -> "التعديل يجري على إيه؟"
+                else -> "What should the change apply to?"
+            },
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = { onPick(RecurrenceScope.THIS_ONLY) },
+                modifier = Modifier.weight(1f).testTag("recurrence_scope_this"),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(
+                    text = if (isArabic) "هذا فقط" else "This one",
+                    maxLines = 1,
+                    softWrap = false,
+                    fontSize = 13.sp
+                )
+            }
+            Button(
+                onClick = { onPick(RecurrenceScope.THIS_AND_AFTER) },
+                modifier = Modifier.weight(1f).testTag("recurrence_scope_after"),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary
+                )
+            ) {
+                Text(
+                    text = if (isArabic) "هذا وما بعده" else "This and after",
+                    maxLines = 1,
+                    softWrap = false,
+                    fontSize = 13.sp
+                )
+            }
+        }
+        TextButton(
+            onClick = onCancel,
+            modifier = Modifier.align(Alignment.End).testTag("recurrence_scope_cancel")
+        ) {
+            Text(if (isArabic) "إلغاء" else "Cancel", fontSize = 13.sp)
         }
     }
 }

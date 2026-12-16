@@ -273,6 +273,7 @@ class FirestoreSyncManager(
                     dueTime = doc.getString("dueTime"),
                     durationMinutes = (doc.getLong("durationMinutes") ?: 30L).toInt(),
                     kind = doc.getString("kind") ?: "TASK",
+                    deadlineAt = doc.getLong("deadlineAt"),
                     isCompleted = doc.getBoolean("isCompleted") ?: false,
                     createdAt = doc.getLong("createdAt") ?: System.currentTimeMillis(),
                     completedAt = doc.getLong("completedAt"),
@@ -282,7 +283,11 @@ class FirestoreSyncManager(
                     syncStatus = SyncStatus.SYNCED.name,
                     recurrenceType = doc.getString("recurrenceType") ?: "NONE",
                     recurrenceDays = doc.getString("recurrenceDays") ?: "",
-                    seriesId = doc.getString("seriesId")
+                    seriesId = doc.getString("seriesId"),
+                    recurrenceEnd = doc.getString("recurrenceEnd") ?: "CONTINUOUS",
+                    recurrenceCount = (doc.getLong("recurrenceCount"))?.toInt(),
+                    recurrenceUntil = doc.getLong("recurrenceUntil"),
+                    occurrenceIndex = (doc.getLong("occurrenceIndex") ?: 0L).toInt()
                 )
                 database.taskDao().insertTask(newTask)
             } else if (remoteUpdatedAt > localTask.updatedAt) {
@@ -293,6 +298,7 @@ class FirestoreSyncManager(
                     dueTime = doc.getString("dueTime"),
                     durationMinutes = (doc.getLong("durationMinutes") ?: localTask.durationMinutes.toLong()).toInt(),
                     kind = doc.getString("kind") ?: localTask.kind,
+                    deadlineAt = doc.getLong("deadlineAt") ?: localTask.deadlineAt,
                     isCompleted = doc.getBoolean("isCompleted") ?: localTask.isCompleted,
                     completedAt = doc.getLong("completedAt"),
                     updatedAt = remoteUpdatedAt,
@@ -301,6 +307,11 @@ class FirestoreSyncManager(
                     recurrenceType = doc.getString("recurrenceType") ?: "NONE",
                     recurrenceDays = doc.getString("recurrenceDays") ?: "",
                     seriesId = doc.getString("seriesId"),
+                    recurrenceEnd = doc.getString("recurrenceEnd") ?: localTask.recurrenceEnd,
+                    recurrenceCount = (doc.getLong("recurrenceCount"))?.toInt()
+                        ?: localTask.recurrenceCount,
+                    recurrenceUntil = doc.getLong("recurrenceUntil") ?: localTask.recurrenceUntil,
+                    occurrenceIndex = (doc.getLong("occurrenceIndex") ?: 0L).toInt(),
                     syncStatus = SyncStatus.SYNCED.name
                 )
                 database.taskDao().updateTask(updatedTask)
@@ -319,6 +330,7 @@ class FirestoreSyncManager(
                 "dueTime" to task.dueTime,
                 "durationMinutes" to task.durationMinutes,
                 "kind" to task.kind,
+                "deadlineAt" to task.deadlineAt,
                 "isCompleted" to task.isCompleted,
                 "createdAt" to task.createdAt,
                 "completedAt" to task.completedAt,
@@ -327,7 +339,11 @@ class FirestoreSyncManager(
                 "category" to task.category,
                 "recurrenceType" to task.recurrenceType,
                 "recurrenceDays" to task.recurrenceDays,
-                "seriesId" to task.seriesId
+                "seriesId" to task.seriesId,
+                "recurrenceEnd" to task.recurrenceEnd,
+                "recurrenceCount" to task.recurrenceCount,
+                "recurrenceUntil" to task.recurrenceUntil,
+                "occurrenceIndex" to task.occurrenceIndex
             )
             pushIfChanged(tasksCol.document(task.id), taskMap)
         }
