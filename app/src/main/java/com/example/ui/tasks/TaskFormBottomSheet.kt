@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import com.example.model.RecurrenceType
 import com.example.model.Task
 import com.example.model.TaskKind
+import com.example.ui.calendar.DayLoad
 import com.example.model.TaskPriority
 import com.example.util.DateTimeUtils
 import java.util.Calendar
@@ -89,7 +90,12 @@ fun TaskFormBottomSheet(
     /** The calendar draws a block as tall as its duration, so it offers the length here. */
     showDurationField: Boolean = false,
     /** A length already chosen by drawing a block on the grid, so the sheet starts from it. */
-    initialDurationMinutes: Int = 30,
+    initialDurationMinutes: Int? = null,
+    /**
+     * Draws the form in the screen it is given instead of in a sheet of its own. A sheet lives
+     * in a separate window, which a screenshot cannot reach.
+     */
+    embedded: Boolean = false,
     /** Marks the task done without leaving the sheet; the calendar used a tap for this. */
     onToggleDone: ((Boolean) -> Unit)? = null,
     /** Deletes the task. The caller offers an undo, so this asks nothing first. */
@@ -134,10 +140,19 @@ fun TaskFormBottomSheet(
     }
 
     var dueTime by remember { mutableStateOf(taskToEdit?.dueTime ?: initialDueTime ?: "") }
-    var durationMinutes by remember {
-        mutableStateOf(taskToEdit?.durationMinutes ?: initialDurationMinutes)
-    }
     var kind by remember { mutableStateOf(taskToEdit?.kind ?: TaskKind.TASK) }
+    // A length he chose himself, by drawing a block or by tapping a chip, is never overridden by
+    // the type. Until then the type decides it: half an hour for a task, an hour for an occasion.
+    var durationChosen by remember {
+        mutableStateOf(taskToEdit != null || initialDurationMinutes != null)
+    }
+    var durationMinutes by remember {
+        mutableStateOf(
+            taskToEdit?.durationMinutes
+                ?: initialDurationMinutes
+                ?: DayLoad.defaultDurationFor(taskToEdit?.kind ?: TaskKind.TASK)
+        )
+    }
     var done by remember { mutableStateOf(taskToEdit?.isCompleted ?: false) }
     var priority by remember { mutableStateOf(taskToEdit?.priority ?: TaskPriority.MEDIUM) }
     var category by remember { mutableStateOf(taskToEdit?.category ?: if (isArabic) "عمل" else "Work") }
@@ -177,12 +192,7 @@ fun TaskFormBottomSheet(
         )
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
+    val sheetContent: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -264,7 +274,12 @@ fun TaskFormBottomSheet(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .clickable { kind = option }
+                            .clickable {
+                                kind = option
+                                if (!durationChosen) {
+                                    durationMinutes = DayLoad.defaultDurationFor(option)
+                                }
+                            }
                             .testTag("task_kind_" + option.name.lowercase())
                     ) {
                         Column(
@@ -536,7 +551,10 @@ fun TaskFormBottomSheet(
                     DURATION_CHOICES.forEach { minutes ->
                         FilterChip(
                             selected = durationMinutes == minutes,
-                            onClick = { durationMinutes = minutes },
+                            onClick = {
+                                durationMinutes = minutes
+                                durationChosen = true
+                            },
                             label = { Text(durationLabel(minutes, isArabic)) },
                             modifier = Modifier.testTag("task_duration_$minutes"),
                             colors = FilterChipDefaults.filterChipColors(
@@ -829,6 +847,25 @@ fun TaskFormBottomSheet(
                     fontSize = 16.sp
                 )
             }
+        }
+    }
+
+    if (embedded) {
+        Surface(
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            sheetContent()
+        }
+    } else {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            sheetContent()
         }
     }
 

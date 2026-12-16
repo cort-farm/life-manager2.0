@@ -371,6 +371,62 @@ class CalendarScreenTest {
         assertEquals(before, repo.store.value.size)
     }
 
+    /** The add sheet starts at the length its type asks for, until he picks one himself. */
+    @Test
+    fun theAddSheetStartsAtALengthFromTheType() {
+        compose.setContent {
+            contentView = LocalView.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+                    androidx.compose.material3.Surface(
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.background
+                    ) {
+                        com.example.ui.tasks.TaskFormBottomSheet(
+                            embedded = true,
+                            isArabic = true,
+                            showDurationField = true,
+                            onDismiss = {},
+                            onSubmit = { _, _, _, _, _, _, _, _, _, _ -> }
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // A task starts at half an hour.
+        compose.onNodeWithTag("task_duration_value").assertTextEquals("30 د")
+        screenshot("20-sheet-task")
+
+        // An occasion starts at a full one.
+        compose.onNodeWithTag("task_kind_occasion").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("task_duration_value").assertTextEquals("ساعة")
+        screenshot("21-sheet-occasion")
+
+        // A length he picks himself survives a change of type.
+        compose.onNodeWithTag("task_duration_120").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("task_kind_task").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("task_duration_value").assertTextEquals("ساعتان")
+    }
+
+    /** The day says how full it is, and the row it sits in does not move the grid. */
+    @Test
+    fun theDayHeaderSaysHowFullTheDayIs() {
+        show()
+        compose.onNodeWithTag("calendar_day_fill").assertExists()
+        // 07:30-08:00, 09:30-12:30, 14:15-14:30, 14:45-15:15 and 16:00-17:00 are 5h15m of the
+        // day, counted once where they overlap. The free figure depends on the clock, so only
+        // the scheduled half is asserted exactly.
+        compose.onNodeWithTag("calendar_day_fill")
+            .assertTextContains("مجدول 5س 15د", substring = true)
+        compose.onNodeWithTag("calendar_day_fill")
+            .assertTextContains("فاضي", substring = true)
+        screenshot("22-day-fill")
+    }
+
     /** The month is a way in: a box opens that day's timeline. */
     @Test
     fun aMonthBoxOpensThatDaysTimeline() {

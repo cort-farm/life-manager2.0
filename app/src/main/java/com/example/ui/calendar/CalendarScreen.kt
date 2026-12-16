@@ -550,7 +550,7 @@ private fun CalendarModeRow(
 }
 
 /** A new entry starting on [day] at [minutes] past midnight, or with no hour at all. */
-private data class AddAt(val day: Long, val minutes: Int, val duration: Int = 30)
+private data class AddAt(val day: Long, val minutes: Int, val duration: Int? = null)
 
 private const val NO_TIME = -1
 
@@ -671,6 +671,7 @@ private fun DayPane(
     onAddWithoutTime: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val now = rememberNowMinutes()
     // The progress figure is about things to finish, so occasions are not in it.
     val thingsToDo = tasks.filter { !it.isOccasion }
     val doneCount = thingsToDo.count { it.isCompleted }
@@ -678,6 +679,12 @@ private fun DayPane(
         TimelineLayout.unscheduled(tasks).sortedBy { it.isCompleted }
     }
     val isToday = CalendarMonth.isSameDay(day, DateTimeUtils.getTodayStartOfDay())
+
+    // How full the day is. The row keeps its height whether or not there is a line to show, so
+    // the grid under it never moves as blocks come and go.
+    val fillLine = remember(tasks, isToday, now) {
+        DayLoad.line(tasks, isToday, now, isArabic)
+    }
 
     Column(
         modifier = modifier
@@ -697,6 +704,24 @@ private fun DayPane(
                     .padding(start = 16.dp, top = 2.dp, bottom = 2.dp)
                     .testTag("calendar_day_progress")
             )
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(18.dp)
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (fillLine != null) {
+                Text(
+                    text = fillLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.testTag("calendar_day_fill")
+                )
+            }
         }
 
         if (overdue.isNotEmpty()) {
