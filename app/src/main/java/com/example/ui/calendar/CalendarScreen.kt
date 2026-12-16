@@ -91,6 +91,8 @@ import kotlinx.coroutines.launch
 fun CalendarScreen(
     viewModel: TasksViewModel,
     isArabic: Boolean,
+    /** A fixed clock, for renders: the real one is used when this is null. */
+    nowMinutesOverride: Int? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -335,6 +337,7 @@ fun CalendarScreen(
             when (mode) {
                 CalendarMode.DAY -> DayPane(
                     day = selectedDay,
+                    nowMinutesOverride = nowMinutesOverride,
                     tasks = tasksByDay[selectedDay].orEmpty(),
                     overdue = if (CalendarMonth.isSameDay(selectedDay, today)) overdue else emptyList(),
                     isArabic = isArabic,
@@ -658,6 +661,7 @@ private fun DayBox(
 @Composable
 private fun DayPane(
     day: Long,
+    nowMinutesOverride: Int? = null,
     tasks: List<Task>,
     /** Unfinished entries from earlier days, shown above today's own timeline. */
     overdue: List<Task>,
@@ -671,7 +675,7 @@ private fun DayPane(
     onAddWithoutTime: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val now = rememberNowMinutes()
+    val now = nowMinutesOverride ?: rememberNowMinutes()
     // The progress figure is about things to finish, so occasions are not in it.
     val thingsToDo = tasks.filter { !it.isOccasion }
     val doneCount = thingsToDo.count { it.isCompleted }
@@ -754,6 +758,7 @@ private fun DayPane(
 
         DayTimeline(
             day = day,
+            nowMinutesOverride = nowMinutesOverride,
             tasks = tasks,
             isArabic = isArabic,
             isToday = isToday,
@@ -887,6 +892,7 @@ private fun OverdueBand(
 @Composable
 private fun DayTimeline(
     day: Long,
+    nowMinutesOverride: Int? = null,
     tasks: List<Task>,
     isArabic: Boolean,
     isToday: Boolean,
@@ -897,7 +903,7 @@ private fun DayTimeline(
     onCreateAt: (Long, Int, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val now = rememberNowMinutes()
+    val now = nowMinutesOverride ?: rememberNowMinutes()
     // Today opens with the current hour a third of the way down; any other day opens at eight.
     val scroll = rememberGridScroll(
         key = day,
@@ -1049,6 +1055,17 @@ private fun DayTimeline(
                                 slot = slot,
                                 narrow = false,
                                 dragging = drag.state?.task?.id == slot.task.id,
+                                // Only the block the clock is inside counts down, and every one
+                                // of a stack of overlapping blocks that holds it counts its own.
+                                remainingMinutes = if (
+                                    isToday && now >= slot.startMinutes &&
+                                    now <= slot.startMinutes + slot.durationMinutes
+                                ) {
+                                    slot.startMinutes + slot.durationMinutes - now
+                                } else {
+                                    null
+                                },
+                                isArabic = isArabic,
                                 onOpen = { onOpenTask(slot.task) },
                                 onLift = {
                                     drag.lift(

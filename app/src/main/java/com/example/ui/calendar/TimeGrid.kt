@@ -102,6 +102,9 @@ object TimeGrid {
     /** A block never gets shorter than this, or a 15-minute task would be a line. */
     val MIN_BLOCK_HEIGHT: Dp = 16.dp
 
+    /** One line of the "باقي 25 د" count, reserved under a day block's title. */
+    val REMAINING_LINE_HEIGHT: Dp = 15.dp
+
     /** The row of untimed entries above the week's hours. It keeps its height even when empty. */
     val UNTIMED_STRIP_HEIGHT: Dp = 64.dp
 
@@ -596,6 +599,9 @@ internal fun TimeBlock(
     onResize: (Float) -> Unit,
     onResizeEnd: () -> Unit,
     onResizeCancel: () -> Unit,
+    /** Minutes left in the entry that holds the current time, when this is that entry. */
+    remainingMinutes: Int? = null,
+    isArabic: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val color = CategoryColors.colorFor(slot.task.category)
@@ -610,7 +616,19 @@ internal fun TimeBlock(
     // block itself rather than a fixed cap that would spill out of a short one.
     val blockHeight = TimeGrid.heightFor(slot.durationMinutes).value
     val lineHeight = if (small) 15f else 18f
-    val maxLines = if (singleLine) 1 else (blockHeight / lineHeight).toInt().coerceIn(1, 4)
+    // The line that counts the entry down keeps its own space on every block that could show it,
+    // so the title never moves when the minute rolls over and the line comes or goes. A block
+    // too short for two lines has none.
+    val reserveRemaining = !narrow && !done && slot.durationMinutes > 0 &&
+        blockHeight >= lineHeight + TimeGrid.REMAINING_LINE_HEIGHT.value + 10f
+    // The title is measured against the room the count leaves, so the count is never squeezed
+    // against the block's edge and the title never moves when the minute rolls over.
+    val titleSpace = if (reserveRemaining) {
+        blockHeight - TimeGrid.REMAINING_LINE_HEIGHT.value - 4f
+    } else {
+        blockHeight
+    }
+    val maxLines = if (singleLine) 1 else (titleSpace / lineHeight).toInt().coerceIn(1, 4)
 
     // The gesture coroutine outlives the composition that started it, so the callbacks are read
     // through a holder that always has the newest one.
@@ -690,6 +708,7 @@ internal fun TimeBlock(
             .padding(horizontal = if (narrow) 2.dp else 6.dp, vertical = 1.dp)
             .testTag("calendar_block_${slot.task.id}")
     ) {
+        Column {
         Row(verticalAlignment = Alignment.Top) {
             // An occasion carries a small marker, so a fixed thing is not mistaken for a task.
             if (occasion && showTitle) {
@@ -720,6 +739,18 @@ internal fun TimeBlock(
                     .wrapContentHeight(align = Alignment.Top, unbounded = true)
                     .testTag("calendar_block_text_${slot.task.id}")
             )
+        }
+
+        if (reserveRemaining) {
+            TimeBlockRemaining(
+                minutesLeft = remainingMinutes,
+                onSolidColor = !occasion && !done,
+                tint = color,
+                small = small,
+                taskId = slot.task.id,
+                isArabic = isArabic
+            )
+        }
         }
 
         // A quiet grab area on each edge: pulling the bottom makes the block longer, pulling the
@@ -1401,6 +1432,56 @@ private fun WeekUntimedMark(
             textAlign = TextAlign.Start
         )
     }
+}
+
+/** The amber the app warns with, lifted where it sits on a solid block so it still reads. */
+private val RemainingAmber = Color(0xFFFFC46B)
+
+/**
+ * How long the entry under the clock has left: a quiet second line while there is time, the
+ * amber the app warns with in the last five minutes, and "خلص وقتها" once the minute is up. The
+ * block keeps its own colour throughout; running out is not the same as being overdue.
+ */
+@Composable
+private fun TimeBlockRemaining(
+    minutesLeft: Int?,
+    onSolidColor: Boolean,
+    tint: Color,
+    small: Boolean,
+    taskId: String,
+    isArabic: Boolean
+) {
+    val running = minutesLeft != null
+    val lastFive = minutesLeft != null && minutesLeft in 0..5
+    val text = when {
+        minutesLeft == null -> ""
+        minutesLeft <= 0 -> if (isArabic) "خلص وقتها" else "Time is up"
+        isArabic -> "باقي $minutesLeft د"
+        else -> "$minutesLeft min left"
+    }
+    val amber = if (onSolidColor) RemainingAmber else MaterialTheme.colorScheme.tertiary
+    val color = when {
+        !running -> Color.Transparent
+        lastFive -> amber
+        onSolidColor -> Color.White.copy(alpha = 0.82f)
+        else -> tint.copy(alpha = 0.85f)
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        fontSize = if (small) 9.sp else 10.sp,
+        color = color,
+        fontWeight = if (lastFive) FontWeight.SemiBold else FontWeight.Normal,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            // The line's space is reserved on every block that could show it, so the title
+            // above it never moves when the minute rolls over.
+            .height(TimeGrid.REMAINING_LINE_HEIGHT)
+            .wrapContentHeight(align = Alignment.Top)
+            .testTag("calendar_block_remaining_$taskId")
+    )
 }
 
 /**

@@ -81,7 +81,8 @@ class CalendarScreenTest {
     private fun show(
         extra: List<Task> = emptyList(),
         fontScale: Float = 1f,
-        scalable: Boolean = false
+        scalable: Boolean = false,
+        nowMinutes: Int? = null
     ): FakeRepo {
         val today = dayOffset(0)
         val repo = FakeRepo(
@@ -141,7 +142,11 @@ class CalendarScreenTest {
                     androidx.compose.material3.Surface(
                         color = androidx.compose.material3.MaterialTheme.colorScheme.background
                     ) {
-                        CalendarScreen(viewModel = TasksViewModel(repo), isArabic = true)
+                        CalendarScreen(
+                            viewModel = TasksViewModel(repo),
+                            isArabic = true,
+                            nowMinutesOverride = nowMinutes
+                        )
                     }
                 }
             }
@@ -448,7 +453,9 @@ class CalendarScreenTest {
     /** The day says how full it is, and the row it sits in does not move the grid. */
     @Test
     fun theDayHeaderSaysHowFullTheDayIs() {
-        show()
+        // On today the free window starts at the clock, so the clock is pinned to the start of
+        // the day's window: the figure must not depend on when the suite runs.
+        show(nowMinutes = 7 * 60)
         compose.onNodeWithTag("calendar_day_fill").assertExists()
         // 07:30-08:00, 09:30-12:30, 14:15-14:30, 14:45-15:15 and 16:00-17:00 are 5h15m of the
         // day, counted once where they overlap. The free figure depends on the clock, so only
@@ -536,10 +543,55 @@ class CalendarScreenTest {
             screenshot(name)
             // The label is one line at every scale.
             compose.onAllNodesWithText("05:00").fetchSemanticsNodes().forEach { node ->
-                val box = node.boundsInRoot
-                assertTrue("05:00 wrapped at " + scale, box.height < box.width)
+                // One line of the capped label is about 16dp; a wrapped one is twice that.
+                assertTrue("05:00 wrapped at " + scale, node.boundsInRoot.height < 80f)
             }
         }
+    }
+
+    /** Two entries running at once, each saying how long it has left. */
+    private fun runningPair(): List<Task> = listOf(
+        Task(
+            id = "r1", title = "كتابة التقرير", dueDate = dayOffset(0), dueTime = "10:00",
+            durationMinutes = 60, category = "عمل"
+        ),
+        Task(
+            id = "r2", title = "مراجعة مع سارة", dueDate = dayOffset(0), dueTime = "10:30",
+            durationMinutes = 60, category = "عمل"
+        )
+    )
+
+    /** The block under the clock says how long is left, and keeps that line's space. */
+    @Test
+    fun theRunningBlockSaysHowLongIsLeft() {
+        show(extra = runningPair(), nowMinutes = 10 * 60 + 40)
+        // 10:00-11:00 has 20 minutes left, 10:30-11:30 has 50.
+        compose.onNodeWithTag("calendar_block_remaining_r1")
+            .assertTextEquals("باقي 20 د")
+        compose.onNodeWithTag("calendar_block_remaining_r2")
+            .assertTextEquals("باقي 50 د")
+        // The 09:30-12:00 block holds the clock too, so it counts its own eighty minutes.
+        compose.onNodeWithTag("calendar_block_remaining_a")
+            .assertTextEquals("باقي 80 د")
+        screenshot("28-running-left")
+    }
+
+    /** The last five minutes turn amber, and the block keeps its own colour. */
+    @Test
+    fun theLastFiveMinutesTurnAmber() {
+        show(extra = runningPair(), nowMinutes = 10 * 60 + 57)
+        compose.onNodeWithTag("calendar_block_remaining_r1")
+            .assertTextEquals("باقي 3 د")
+        screenshot("29-running-last-five")
+    }
+
+    /** At the end of its time the line says so, and the block is not treated as overdue. */
+    @Test
+    fun theRunningLineSaysWhenTheTimeIsUp() {
+        show(extra = runningPair(), nowMinutes = 11 * 60)
+        compose.onNodeWithTag("calendar_block_remaining_r1").assertTextEquals("خلص وقتها")
+        // The 10:30-11:30 entry still has half an hour in it.
+        compose.onNodeWithTag("calendar_block_remaining_r2").assertTextEquals("باقي 30 د")
     }
 
     /** The month is a way in: a box opens that day's timeline. */
