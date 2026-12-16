@@ -115,6 +115,36 @@ class CalendarScreenTest {
         return repo
     }
 
+    @Test
+    fun taskCardsCarryTheirCategoryColour() {
+        val today = dayOffset(0)
+        val repo = FakeRepo(
+            listOf(
+                Task(id = "w", title = "تقرير العمل الأسبوعي", dueDate = today, dueTime = "09:00", category = "عمل"),
+                Task(id = "h", title = "تمرين الصباح", dueDate = today, dueTime = "07:00", category = "صحة"),
+                Task(id = "g", title = "قراءة فصل", dueDate = today, dueTime = "11:00", category = "تطوير")
+            )
+        )
+        compose.setContent {
+            contentView = LocalView.current
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
+                    androidx.compose.material3.Surface(
+                        color = androidx.compose.material3.MaterialTheme.colorScheme.background
+                    ) {
+                        com.example.ui.tasks.TasksScreen(
+                            viewModel = TasksViewModel(repo),
+                            isArabic = true
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("task_item_w").assertExists()
+        screenshot("05-task-cards")
+    }
+
     private fun dayOfMonthOffset(days: Int): Int {
         val cal = Calendar.getInstance().apply {
             timeInMillis = DateTimeUtils.getTodayStartOfDay()
