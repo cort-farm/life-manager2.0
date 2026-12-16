@@ -85,6 +85,18 @@ object DayLoad {
         }
     }
 
+    /**
+     * The same figures with no words, for when the full line would not fit on one line:
+     * "5س 15د · 10س 45د". A header line that wraps reads as a layout bug, so this is the fallback.
+     */
+    fun compactLine(tasks: List<Task>, isToday: Boolean, nowMinutes: Int, isArabic: Boolean): String? {
+        if (spans(tasks).isEmpty()) return null
+        val load = of(tasks, isToday, nowMinutes)
+        if (load.windowIsOver) return if (isArabic) "اليوم خلص" else "Day done"
+        return lengthLabel(load.scheduledMinutes, isArabic) + " · " +
+            lengthLabel(load.freeMinutes, isArabic)
+    }
+
     /** The quiet line under the date, or null when the day has nothing timed in it. */
     fun line(tasks: List<Task>, isToday: Boolean, nowMinutes: Int, isArabic: Boolean): String? {
         if (spans(tasks).isEmpty()) return null

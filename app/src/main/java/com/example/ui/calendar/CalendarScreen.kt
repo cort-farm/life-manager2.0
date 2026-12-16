@@ -685,6 +685,12 @@ private fun DayPane(
     val fillLine = remember(tasks, isToday, now) {
         DayLoad.line(tasks, isToday, now, isArabic)
     }
+    // A header line must never wrap, at any font scale: if the words do not fit, the figures stay
+    // and the words go.
+    val compactFillLine = remember(tasks, isToday, now) {
+        DayLoad.compactLine(tasks, isToday, now, isArabic)
+    }
+    var fillIsCompact by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -709,16 +715,25 @@ private fun DayPane(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(18.dp)
+                .height(20.dp)
                 .padding(horizontal = 16.dp),
             contentAlignment = Alignment.CenterStart
         ) {
             if (fillLine != null) {
                 Text(
-                    text = fillLine,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = if (fillIsCompact && compactFillLine != null) compactFillLine else fillLine,
+                    // A line height that fits the row, so a vertical squeeze is never mistaken
+                    // for the words not fitting.
+                    style = MaterialTheme.typography.labelSmall.copy(lineHeight = 13.sp),
+                    fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { result ->
+                        // It did not fit: the words go, the two figures stay.
+                        if (result.hasVisualOverflow && !fillIsCompact) fillIsCompact = true
+                    },
                     modifier = Modifier.testTag("calendar_day_fill")
                 )
             }

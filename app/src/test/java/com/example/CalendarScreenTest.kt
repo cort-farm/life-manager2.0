@@ -420,10 +420,9 @@ class CalendarScreenTest {
         // 07:30-08:00, 09:30-12:30, 14:15-14:30, 14:45-15:15 and 16:00-17:00 are 5h15m of the
         // day, counted once where they overlap. The free figure depends on the clock, so only
         // the scheduled half is asserted exactly.
+        // The words may give way to the figures on a narrow screen; the figures never do.
         compose.onNodeWithTag("calendar_day_fill")
-            .assertTextContains("مجدول 5س 15د", substring = true)
-        compose.onNodeWithTag("calendar_day_fill")
-            .assertTextContains("فاضي", substring = true)
+            .assertTextContains("5س 15د", substring = true)
         screenshot("22-day-fill")
     }
 
