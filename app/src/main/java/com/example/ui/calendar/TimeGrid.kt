@@ -471,6 +471,8 @@ internal fun TimeBlock(
     slot: TimelineLayout.Slot,
     narrow: Boolean,
     dragging: Boolean,
+    /** A week column is too narrow to read in: the block is then colour alone. */
+    showTitle: Boolean = true,
     onOpen: () -> Unit,
     onLift: () -> Unit,
     onDrag: (Float, Float) -> Unit,
@@ -486,12 +488,15 @@ internal fun TimeBlock(
     val done = slot.task.isCompleted
     val occasion = slot.task.isOccasion
     val small = narrow || slot.durationMinutes <= 30
+    // The week never wraps: one line with an ellipsis, or no text at all when the block is too
+    // short to hold a line. What the entry says lives in the sheet, one tap away.
+    val singleLine = narrow
 
     // The block's height is the task's length, so the number of lines that fit is decided by the
     // block itself rather than a fixed cap that would spill out of a short one.
     val blockHeight = TimeGrid.heightFor(slot.durationMinutes).value
     val lineHeight = if (small) 15f else 18f
-    val maxLines = (blockHeight / lineHeight).toInt().coerceIn(1, 4)
+    val maxLines = if (singleLine) 1 else (blockHeight / lineHeight).toInt().coerceIn(1, 4)
 
     // The gesture coroutine outlives the composition that started it, so the callbacks are read
     // through a holder that always has the newest one.
@@ -573,7 +578,7 @@ internal fun TimeBlock(
     ) {
         Row(verticalAlignment = Alignment.Top) {
             // An occasion carries a small marker, so a fixed thing is not mistaken for a task.
-            if (occasion) {
+            if (occasion && showTitle) {
                 Box(
                     modifier = Modifier
                         .padding(top = if (narrow) 4.dp else 5.dp, end = 3.dp)
@@ -581,7 +586,7 @@ internal fun TimeBlock(
                         .background(color, CircleShape)
                 )
             }
-            Text(
+            if (showTitle) Text(
                 text = slot.task.title,
                 style = if (small) {
                     MaterialTheme.typography.labelSmall
@@ -593,6 +598,7 @@ internal fun TimeBlock(
                 fontWeight = FontWeight.SemiBold,
                 textDecoration = if (done) TextDecoration.LineThrough else null,
                 maxLines = maxLines,
+                softWrap = !singleLine,
                 overflow = TextOverflow.Ellipsis,
                 // Measured without the block's height limit, so a block shorter than a line of
                 // Arabic still shows the whole glyph instead of the top half of it.
@@ -606,10 +612,11 @@ internal fun TimeBlock(
         // top moves its start and keeps its end. Thin enough that the tap and the long press
         // still belong to the block itself.
         if (!dragging && blockHeight >= 34f) {
+            // The start can be pulled too, but only the bottom edge carries a mark: two dashes on
+            // every block read as an artifact, and a short block must not be half covered by one.
             ResizeHandle(
-                alignment = Alignment.TopCenter,
                 edge = ResizeEdge.TOP,
-                tint = if (done || occasion) color else Color.White,
+                tint = Color.Transparent,
                 onStart = resizeStartNow.value,
                 onMove = resizeNow.value,
                 onEnd = resizeEndNow.value,
@@ -617,9 +624,8 @@ internal fun TimeBlock(
                 modifier = Modifier.align(Alignment.TopCenter).testTag("calendar_edge_top_${slot.task.id}")
             )
             ResizeHandle(
-                alignment = Alignment.BottomCenter,
                 edge = ResizeEdge.BOTTOM,
-                tint = if (done || occasion) color else Color.White,
+                tint = if (done || occasion) color.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.35f),
                 onStart = resizeStartNow.value,
                 onMove = resizeNow.value,
                 onEnd = resizeEndNow.value,
@@ -633,7 +639,6 @@ internal fun TimeBlock(
 /** One grab area: a thin strip on an edge with a small bar drawn in it. */
 @Composable
 private fun ResizeHandle(
-    alignment: Alignment,
     edge: ResizeEdge,
     tint: Color,
     onStart: (ResizeEdge) -> Unit,
@@ -662,18 +667,16 @@ private fun ResizeHandle(
                     onDragCancel = { cancelNow.value() }
                 )
             },
-        contentAlignment = if (alignment == Alignment.TopCenter) {
-            Alignment.TopCenter
-        } else {
-            Alignment.BottomCenter
-        }
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .width(16.dp)
-                .height(2.5.dp)
-                .background(tint.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
-        )
+        if (tint.alpha > 0f) {
+            Box(
+                modifier = Modifier
+                    .width(14.dp)
+                    .height(2.dp)
+                    .background(tint, RoundedCornerShape(2.dp))
+            )
+        }
     }
 }
 
@@ -926,6 +929,9 @@ private fun WeekDayColumn(
                     slot = slot,
                     narrow = true,
                     dragging = isDragging,
+                    // Roughly 56dp is the narrowest a column can be and still show a word.
+                    showTitle = (columnWidth / slot.columns) >= 56.dp &&
+                        TimeGrid.heightFor(slot.durationMinutes) >= 22.dp,
                     onOpen = { onOpenTask(slot.task) },
                     onLift = {
                         drag.lift(

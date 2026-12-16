@@ -698,6 +698,7 @@ private fun DayTimeline(
                     .verticalScroll(scroll)
                     .testTag("calendar_timeline")
             ) {
+              Column {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -786,6 +787,10 @@ private fun DayTimeline(
                         }
                     }
                 }
+                // Room under the last hour, so a block at the end of the day can scroll clear of
+                // the button that sits at the bottom of this screen.
+                Spacer(Modifier.height(76.dp))
+              }
             }
         }
     }

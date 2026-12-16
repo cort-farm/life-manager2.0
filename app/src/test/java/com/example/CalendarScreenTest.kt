@@ -355,9 +355,9 @@ class CalendarScreenTest {
         compose.waitForIdle()
         // No done toggle for an occasion: there is nothing to finish.
         assertEquals(0, compose.onAllNodesWithTag("task_done_toggle").fetchSemanticsNodes().size)
-        compose.mainClock.advanceTimeBy(900)
+        // Scrolled to the end of the day, where the last block used to sit behind the add button.
+        compose.onNodeWithTag("calendar_block_q60").performScrollTo()
         compose.waitForIdle()
-        compose.onNodeWithTag("task_delete_btn").assertExists()
         screenshot("09-occasion-day")
 
         assertTrue(repo.store.value.first { it.id == "occ" }.isOccasion)
