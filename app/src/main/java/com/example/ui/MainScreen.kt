@@ -48,13 +48,16 @@ import kotlinx.coroutines.launch
 fun MainScreen(
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    /** The day a tap on the home-screen widget asked for, if any. */
+    widgetDay: Long? = null,
     modifier: Modifier = Modifier
 ) {
     // The language choice is stored on the device, so it survives restarts.
     val context = LocalContext.current
     val settings = remember { AppSettings(context) }
     var isArabic by remember { mutableStateOf(settings.isArabic) }
-    var currentTab by remember { mutableStateOf(AppTab.HABITS) }
+    // The widget opens straight on the calendar, on the day it is showing.
+    var currentTab by remember { mutableStateOf(if (widgetDay != null) AppTab.CALENDAR else AppTab.HABITS) }
     var showLogin by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
 
@@ -119,7 +122,11 @@ fun MainScreen(
                     when (tab) {
                         AppTab.TASKS -> TasksScreen(viewModel = tasksViewModel, isArabic = isArabic)
                         AppTab.HABITS -> HabitsScreen(viewModel = habitsViewModel, isArabic = isArabic)
-                        AppTab.CALENDAR -> CalendarScreen(viewModel = tasksViewModel, isArabic = isArabic)
+                        AppTab.CALENDAR -> CalendarScreen(
+                            viewModel = tasksViewModel,
+                            isArabic = isArabic,
+                            initialDay = widgetDay
+                        )
                         AppTab.DATA -> PersonalDataScreen(viewModel = personalDataViewModel, isArabic = isArabic)
                         AppTab.SURVEYS -> SurveysScreen(viewModel = surveysViewModel, isArabic = isArabic)
                         AppTab.TIMER -> TimerScreen(isArabic = isArabic)

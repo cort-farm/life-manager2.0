@@ -22,6 +22,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    companion object {
+        /** The day a tap on the widget asked for. */
+        const val EXTRA_WIDGET_DAY = "widget_day"
+    }
+
     override fun onStart() {
         super.onStart()
         try {
@@ -32,11 +38,16 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch(Dispatchers.IO) {
                 com.example.notification.TaskNotificationScheduler.rescheduleAll(applicationContext)
             }
+            // The widget repaints whenever the app comes forward, so it never lags behind.
+            com.example.widget.WidgetRefresh.refresh(applicationContext)
+            com.example.widget.WidgetRefresh.schedule(applicationContext)
         } catch (_: Exception) {}
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A tap on the widget opens the app on that entry's day.
+        var widgetDay by mutableStateOf(intent?.getLongExtra(EXTRA_WIDGET_DAY, -1L)?.takeIf { it > 0L })
         com.example.data.AppContainer.initialize(applicationContext)
         setContent {
             val context = LocalContext.current
@@ -64,6 +75,7 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme(darkTheme = isDarkTheme) {
                 MainScreen(
                     isDarkTheme = isDarkTheme,
+                    widgetDay = widgetDay,
                     onToggleTheme = {
                         val nextMode = if (isDarkTheme) ThemeMode.LIGHT else ThemeMode.DARK
                         themeMode = nextMode

@@ -99,6 +99,8 @@ fun CalendarScreen(
     nowMinutesOverride: Int? = null,
     /** A fixed starting state for the completed entries, for renders. */
     showCompletedOverride: Boolean? = null,
+    /** The day to open on, when the home-screen widget was tapped. */
+    initialDay: Long? = null,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -110,11 +112,15 @@ fun CalendarScreen(
     }
     val today = remember { DateTimeUtils.getTodayStartOfDay() }
 
-    var anchor by rememberSaveable { mutableLongStateOf(today) }
+    var anchor by rememberSaveable {
+        mutableLongStateOf(initialDay?.let { DateTimeUtils.getStartOfDay(it) } ?: today)
+    }
     // Day, week or month in the same tab, and the day the calendar is on. It opens on today,
     // on the day itself, because that is the question a calendar answers when it is opened.
     var mode by rememberSaveable { mutableStateOf(CalendarMode.DAY) }
-    var selectedDay by rememberSaveable { mutableLongStateOf(today) }
+    var selectedDay by rememberSaveable {
+        mutableLongStateOf(initialDay?.let { DateTimeUtils.getStartOfDay(it) } ?: today)
+    }
 
     // The entry whose sheet is open, from any of the places one is drawn.
     var editingTask by remember { mutableStateOf<Task?>(null) }

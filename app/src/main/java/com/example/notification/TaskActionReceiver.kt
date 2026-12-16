@@ -38,6 +38,7 @@ class TaskActionReceiver : BroadcastReceiver() {
                         TaskNotificationScheduler.cancelSnoozes(appContext, taskId)
                         TaskSnoozeStore.clear(appContext, taskId)
                         TaskReminderNotifier.cancel(appContext, taskId)
+                        com.example.widget.WidgetRefresh.refresh(appContext)
                     } finally {
                         pending.finish()
                     }

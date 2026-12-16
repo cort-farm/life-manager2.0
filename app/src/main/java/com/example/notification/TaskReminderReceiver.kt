@@ -43,6 +43,8 @@ class TaskReminderReceiver : BroadcastReceiver() {
                     title = task.title.ifBlank { fallbackTitle },
                     isArabic = com.example.settings.AppSettings(appContext).isArabic
                 )
+                // A reminder firing is news to the widget too: what is coming has changed.
+                com.example.widget.WidgetRefresh.refresh(appContext)
             } finally {
                 pending.finish()
             }

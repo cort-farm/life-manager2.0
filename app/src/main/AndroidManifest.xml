@@ -73,6 +73,20 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- The home-screen widget: the next thing coming, one tap into its day. -->
+        <receiver
+            android:name=".widget.NextUpWidgetProvider"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+
         <receiver
             android:name=".notification.BootReceiver"
             android:exported="true">

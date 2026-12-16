@@ -30,6 +30,10 @@ class BootReceiver : BroadcastReceiver() {
 
                 // Task alarms are rebuilt from the database as well, so a reboot does not lose them.
                 TaskNotificationScheduler.rescheduleAll(context)
+                // The widget repaints itself after a reboot rather than sitting blank, and its
+                // fifteen-minute pass is put back.
+                com.example.widget.WidgetRefresh.refresh(context)
+                com.example.widget.WidgetRefresh.schedule(context)
             }
         }
     }
