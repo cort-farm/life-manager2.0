@@ -33,24 +33,24 @@ object DayLoad {
         }
 
     fun of(tasks: List<Task>, isToday: Boolean, nowMinutes: Int): Load {
-        val windowStart = if (isToday) {
-            maxOf(WINDOW_START_MINUTES, nowMinutes)
-        } else {
-            WINDOW_START_MINUTES
-        }
-        if (windowStart >= WINDOW_END_MINUTES) {
+        if (isToday && nowMinutes >= WINDOW_END_MINUTES) {
             return Load(scheduledMinutes = 0, freeMinutes = 0, windowIsOver = true)
         }
 
+        // Both figures cover the whole window, the blocks that are drawn and the time they leave
+        // in it, so the two of them add up to the window and the scheduled figure is the union of
+        // what is on screen. A window that started at the clock would make the figure disagree
+        // with the blocks he can see.
         val clipped = spans(tasks)
-            .map { maxOf(it.first, windowStart) until minOf(it.last + 1, WINDOW_END_MINUTES) }
+            .map {
+                maxOf(it.first, WINDOW_START_MINUTES) until minOf(it.last + 1, WINDOW_END_MINUTES)
+            }
             .filter { it.first < it.last + 1 }
 
         val scheduled = mergedLength(clipped)
-        val window = WINDOW_END_MINUTES - windowStart
         return Load(
             scheduledMinutes = scheduled,
-            freeMinutes = (window - scheduled).coerceAtLeast(0),
+            freeMinutes = (WINDOW_END_MINUTES - WINDOW_START_MINUTES - scheduled).coerceAtLeast(0),
             windowIsOver = false
         )
     }

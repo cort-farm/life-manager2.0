@@ -48,13 +48,17 @@ class DayLoadTest {
     }
 
     @Test
-    fun onTodayTheFreeTimeCountsFromNow() {
+    fun theTwoFiguresAddUpToTheWindow() {
         val tasks = listOf(task("a", "09:00", 60))
         val load = DayLoad.of(tasks, isToday = true, nowMinutes = 12 * 60)
-        // 12:00 to 23:00 is 660 minutes, one of which is taken by the block? No: the block is
-        // behind him, so it is outside the window and the whole 660 is free.
-        assertEquals(0, load.scheduledMinutes)
-        assertEquals(660, load.freeMinutes)
+        // One hour scheduled out of the sixteen the window holds, and the two figures add up to
+        // the window whatever the clock says: the scheduled figure is the union of the blocks.
+        assertEquals(60, load.scheduledMinutes)
+        assertEquals(900, load.freeMinutes)
+        assertEquals(
+            DayLoad.WINDOW_END_MINUTES - DayLoad.WINDOW_START_MINUTES,
+            load.scheduledMinutes + load.freeMinutes
+        )
     }
 
     @Test
