@@ -108,6 +108,10 @@ object CalendarMonth {
         return cal.timeInMillis
     }
 
+    /** Whether the week [anchor] falls in is the week [other] falls in. */
+    fun isSameWeek(anchor: Long, other: Long): Boolean =
+        week(anchor).any { isSameDay(it, other) }
+
     fun isSameMonth(day: Long, anchor: Long): Boolean {
         val a = Calendar.getInstance().apply { timeInMillis = day }
         val b = Calendar.getInstance().apply { timeInMillis = anchor }

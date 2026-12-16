@@ -242,17 +242,53 @@ fun CalendarScreen(
             }
 
             // ── one control for the three views, under the title ─────────────
-            CalendarModeRow(
-                mode = mode,
-                isArabic = isArabic,
-                onSelect = { picked ->
-                    mode = picked
-                    // A day picked from a paged month or week is the day that is on screen.
-                    if (picked == CalendarMode.DAY && !CalendarMonth.isSameMonth(anchor, selectedDay)) {
-                        selectedDay = anchor
-                    }
+            // Paging away from today leaves a small way back, and it disappears again the
+            // moment he is on today, so the header stays quiet.
+            val onToday = when (mode) {
+                CalendarMode.DAY -> CalendarMonth.isSameDay(selectedDay, today)
+                CalendarMode.WEEK -> CalendarMonth.isSameWeek(anchor, today)
+                CalendarMode.MONTH -> CalendarMonth.isSameMonth(anchor, today)
+            }
+            Box(modifier = Modifier.fillMaxWidth()) {
+                CalendarModeRow(
+                    mode = mode,
+                    isArabic = isArabic,
+                    onSelect = { picked ->
+                        mode = picked
+                        // A day picked from a paged month or week is the day that is on screen.
+                        if (picked == CalendarMode.DAY &&
+                            !CalendarMonth.isSameMonth(anchor, selectedDay)
+                        ) {
+                            selectedDay = anchor
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.Center)
+                )
+                if (!onToday) {
+                    Text(
+                        text = if (isArabic) "اليوم" else "Today",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .background(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                // Back to today in whichever unit is on screen.
+                                when (mode) {
+                                    CalendarMode.DAY -> selectedDay = today
+                                    CalendarMode.WEEK -> anchor = today
+                                    CalendarMode.MONTH -> anchor = today
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .testTag("calendar_today_chip")
+                    )
                 }
-            )
+            }
 
             when (mode) {
                 CalendarMode.DAY -> DayPane(
@@ -416,10 +452,11 @@ private enum class CalendarMode { DAY, WEEK, MONTH }
 private fun CalendarModeRow(
     mode: CalendarMode,
     isArabic: Boolean,
-    onSelect: (CalendarMode) -> Unit
+    onSelect: (CalendarMode) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        modifier = modifier.padding(bottom = 4.dp),
         horizontalArrangement = Arrangement.Center
     ) {
         listOf(

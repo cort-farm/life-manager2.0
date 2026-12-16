@@ -193,6 +193,48 @@ class CalendarScreenTest {
         compose.onNodeWithTag("calendar_day_screen").assertExists()
     }
 
+    /** Paged away from today, a small chip brings him back, and it is gone once he is. */
+    @Test
+    fun aTodayChipAppearsOnlyWhenHeIsAwayFromToday() {
+        show()
+
+        // On today there is nothing to come back from.
+        assertEquals(0, compose.onAllNodesWithTag("calendar_today_chip").fetchSemanticsNodes().size)
+
+        // A day forward, and the way back appears.
+        compose.onNodeWithTag("calendar_next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_today_chip").assertExists()
+        compose.onNodeWithTag("calendar_title")
+            .assertTextContains(dayOfMonthOffset(1).toString(), substring = true)
+        screenshot("15-today-chip")
+
+        compose.onNodeWithTag("calendar_today_chip").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_title")
+            .assertTextContains(dayOfMonthOffset(0).toString(), substring = true)
+        assertEquals(0, compose.onAllNodesWithTag("calendar_today_chip").fetchSemanticsNodes().size)
+
+        // It works in the other two units as well.
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_today_chip").assertExists()
+        compose.onNodeWithTag("calendar_today_chip").performClick()
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithTag("calendar_today_chip").fetchSemanticsNodes().size)
+
+        compose.onNodeWithTag("calendar_mode_month").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_next").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_today_chip").assertExists()
+        compose.onNodeWithTag("calendar_today_chip").performClick()
+        compose.waitForIdle()
+        assertEquals(0, compose.onAllNodesWithTag("calendar_today_chip").fetchSemanticsNodes().size)
+    }
+
     /** The month is a way in: a box opens that day's timeline. */
     @Test
     fun aMonthBoxOpensThatDaysTimeline() {
