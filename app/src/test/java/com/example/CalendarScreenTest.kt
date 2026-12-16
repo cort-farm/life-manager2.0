@@ -75,7 +75,7 @@ class CalendarScreenTest {
         return cal.timeInMillis
     }
 
-    private fun show(extra: List<Task> = emptyList()): FakeRepo {
+    private fun show(extra: List<Task> = emptyList(), fontScale: Float = 1f): FakeRepo {
         val today = dayOffset(0)
         val repo = FakeRepo(
             listOf(
@@ -118,7 +118,16 @@ class CalendarScreenTest {
         )
         compose.setContent {
             contentView = LocalView.current
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+            val base = androidx.compose.ui.platform.LocalDensity.current
+            val density = if (fontScale == 1f) {
+                base
+            } else {
+                androidx.compose.ui.unit.Density(base.density, fontScale)
+            }
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                androidx.compose.ui.platform.LocalDensity provides density
+            ) {
                 com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
                     // The screen itself has no background: the app's Scaffold paints it.
                     androidx.compose.material3.Surface(
@@ -451,9 +460,14 @@ class CalendarScreenTest {
         val week = weekDays()
         val busy = week.last { it != today }
         val single = week.first { it != today && it != busy }
+        val dots = week.first { it != today && it != busy && it != single }
         show(
             extra = listOf(
                 Task(id = "w0", title = "شرب ماء", dueDate = single, category = "صحة"),
+                // Nothing here fits a cell as words, so this day falls back to dots.
+                Task(id = "w4", title = "مراجعة التقرير السنوي", dueDate = dots, category = "عمل"),
+                Task(id = "w5", title = "مكالمة مع البنك", dueDate = dots, category = "مالية"),
+                Task(id = "w6", title = "قراءة الفصل الثاني", dueDate = dots, category = "تطوير"),
                 Task(id = "w1", title = "دفع الفاتورة", dueDate = busy, category = "مالية"),
                 Task(id = "w2", title = "مراجعة العقد", dueDate = busy, category = "عمل"),
                 Task(id = "w3", title = "اتصال قصير", dueDate = busy, category = "شخصي")
@@ -467,6 +481,8 @@ class CalendarScreenTest {
         compose.onNodeWithTag("calendar_week_untimed").assertExists()
         compose.onNodeWithTag("calendar_week_untimed_u").assertExists()
         compose.onNodeWithTag("calendar_week_untimed_w0").assertExists()
+        compose.onNodeWithTag("calendar_week_untimed_w4").assertExists()
+        compose.onNodeWithTag("calendar_week_untimed_w5").assertExists()
         compose.onNodeWithTag("calendar_week_untimed_more_" + dayOfMonthOf(busy)).assertExists()
         assertEquals(0, compose.onAllNodesWithTag("calendar_week_untimed_w3").fetchSemanticsNodes().size)
         screenshot("23-week-untimed")
@@ -477,6 +493,27 @@ class CalendarScreenTest {
         compose.onNodeWithTag("calendar_day_screen").assertExists()
         compose.onNodeWithTag("calendar_title")
             .assertTextContains(dayOfMonthOf(busy).toString(), substring = true)
+    }
+
+    /** At a font scale the cells cannot hold a word in, the chips become dots in their colour. */
+    @Test
+    fun theWeekFallsBackToDotsWhenWordsDoNotFit() {
+        val today = dayOffset(0)
+        val busy = weekDays().last { it != today }
+        show(
+            fontScale = 1.9f,
+            extra = listOf(
+                Task(id = "x1", title = "دفع الفاتورة", dueDate = busy, category = "مالية"),
+                Task(id = "x2", title = "مراجعة العقد", dueDate = busy, category = "عمل"),
+                Task(id = "x3", title = "اتصال قصير", dueDate = busy, category = "شخصي")
+            )
+        )
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("calendar_week_untimed").assertExists()
+        compose.onNodeWithTag("calendar_week_untimed_x1").assertExists()
+        screenshot("24-week-dots")
     }
 
     /** The month is a way in: a box opens that day's timeline. */

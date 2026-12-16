@@ -58,6 +58,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,7 +98,7 @@ object TimeGrid {
     val MIN_BLOCK_HEIGHT: Dp = 16.dp
 
     /** The row of untimed entries above the week's hours. It keeps its height even when empty. */
-    val UNTIMED_STRIP_HEIGHT: Dp = 52.dp
+    val UNTIMED_STRIP_HEIGHT: Dp = 64.dp
 
     /** How far a tapped or dragged point snaps, so a time is always a readable one. */
     const val SNAP_MINUTES = 15
@@ -1129,8 +1132,11 @@ private fun WeekDayColumn(
 /**
  * Untimed entries, one cell per day, under the day names and above the first hour.
  *
- * At most two fit, then a "+N" opens that day. A day with none shows nothing, and the row keeps
- * its height either way so the grid does not jump as weeks change.
+ * A cell shows the entry's first words when they fit, and a plain dot in the entry's colour when
+ * they do not: a column of three dots is honest, a column of three half-words is not. Two word
+ * chips fit at most, then a "+N" opens that day; a cell of dots holds three. The row keeps its
+ * height on a day with nothing so the grid does not jump, and it sits in the layout rather than
+ * over the grid, so the first hour is never covered.
  */
 @Composable
 private fun WeekUntimedRow(
@@ -1141,6 +1147,14 @@ private fun WeekUntimedRow(
     onOpenTask: (Task) -> Unit,
     onOpenDay: (Long) -> Unit
 ) {
+    val measurer = rememberTextMeasurer()
+    val wordStyle = MaterialTheme.typography.labelSmall.copy(
+        fontSize = 9.sp,
+        lineHeight = 11.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+    val density = LocalDensity.current
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1153,63 +1167,158 @@ private fun WeekUntimedRow(
             val untimed = tasksByDay[start].orEmpty()
                 .filter { TimelineLayout.startMinutes(it) == null }
                 .sortedBy { it.isCompleted }
-            val shown = untimed.take(2)
-            val extra = untimed.size - shown.size
 
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(horizontal = 1.dp),
-                verticalArrangement = Arrangement.Top
+                    .padding(horizontal = 1.dp)
             ) {
-                shown.forEach { task ->
-                    WeekUntimedChip(
-                        task = task,
-                        overdue = !task.isCompleted &&
-                            DateTimeUtils.getStartOfDay(task.dueDate) < today,
-                        onClick = { onOpenTask(task) }
-                    )
+                val inner = (constraints.maxWidth - with(density) { 4.dp.roundToPx() })
+                    .coerceAtLeast(1)
+                // Eight characters is the least that reads as a word rather than a stub.
+                val fits = untimed.associateWith { task ->
+                    measurer.measure(
+                        text = AnnotatedString(task.title.take(8)),
+                        style = wordStyle,
+                        maxLines = 1
+                    ).size.width <= inner
                 }
-                if (extra > 0) {
-                    Text(
-                        text = "+$extra",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
-                            lineHeight = 11.sp
-                        ),
-                        fontSize = 9.sp,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenDay(start) }
-                            .padding(horizontal = 2.dp, vertical = 1.dp)
-                            .testTag(
-                                "calendar_week_untimed_more_" + CalendarMonth.dayOfMonth(day)
+                val anyWords = fits.values.any { it }
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (anyWords) {
+                        val shown = untimed.take(2)
+                        shown.forEach { task ->
+                            WeekUntimedMark(
+                                task = task,
+                                words = fits[task] == true,
+                                overdue = !task.isCompleted &&
+                                    DateTimeUtils.getStartOfDay(task.dueDate) < today,
+                                onClick = { onOpenTask(task) }
                             )
-                    )
+                        }
+                        val extra = untimed.size - shown.size
+                        if (extra > 0) {
+                            WeekUntimedCount(
+                                count = extra,
+                                onClick = { onOpenDay(start) },
+                                dayOfMonth = CalendarMonth.dayOfMonth(day)
+                            )
+                        }
+                    } else {
+                        // Nothing here reads as a word, so the cell becomes dots: three at most.
+                        val shown = untimed.take(3)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(16.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            shown.forEach { task ->
+                                WeekUntimedMark(
+                                    task = task,
+                                    words = false,
+                                    overdue = !task.isCompleted &&
+                                        DateTimeUtils.getStartOfDay(task.dueDate) < today,
+                                    onClick = { onOpenTask(task) },
+                                    modifier = Modifier.width(14.dp)
+                                )
+                            }
+                        }
+                        val extra = untimed.size - shown.size
+                        if (extra > 0) {
+                            WeekUntimedCount(
+                                count = extra,
+                                onClick = { onOpenDay(start) },
+                                dayOfMonth = CalendarMonth.dayOfMonth(day)
+                            )
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/** One untimed entry in the week: colour only, the way the week draws everything else. */
+/** The entries a cell had no room for: centred under them, and it opens that day. */
 @Composable
-private fun WeekUntimedChip(
+private fun WeekUntimedCount(count: Int, onClick: () -> Unit, dayOfMonth: Int) {
+    Text(
+        text = "+$count",
+        style = MaterialTheme.typography.labelSmall.copy(
+            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+            lineHeight = 11.sp
+        ),
+        fontSize = 9.sp,
+        color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(vertical = 1.dp)
+            .testTag("calendar_week_untimed_more_$dayOfMonth")
+    )
+}
+
+/**
+ * One untimed entry: its first words on its own colour, or a dot in that colour when the words
+ * will not fit. Either way the whole mark takes the tap.
+ */
+@Composable
+private fun WeekUntimedMark(
     task: Task,
+    words: Boolean,
     overdue: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val color = CategoryColors.colorFor(task.category)
     val occasion = task.isOccasion
     val done = task.isCompleted
     val haptics = LocalHapticFeedback.current
 
+    if (!words) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(16.dp)
+                .pointerInput(task.id) {
+                    detectTapGestures(
+                        onTap = { onClick() },
+                        onLongPress = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onClick()
+                        }
+                    )
+                }
+                .testTag("calendar_week_untimed_${task.id}"),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(
+                        color = if (done) color.copy(alpha = 0.45f) else color,
+                        shape = CircleShape
+                    )
+                    .then(
+                        if (overdue) {
+                            Modifier.border(1.dp, MaterialTheme.colorScheme.error, CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
+            )
+        }
+        return
+    }
+
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 1.dp)
             .background(
@@ -1240,13 +1349,14 @@ private fun WeekUntimedChip(
         Text(
             text = task.title,
             style = MaterialTheme.typography.labelSmall.copy(lineHeight = 11.sp),
-            fontSize = 8.sp,
+            fontSize = 9.sp,
             color = if (occasion || done) color else Color.White,
             fontWeight = FontWeight.SemiBold,
             textDecoration = if (done) TextDecoration.LineThrough else null,
             maxLines = 1,
             softWrap = false,
-            overflow = TextOverflow.Ellipsis
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Start
         )
     }
 }
