@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +93,9 @@ object TimeGrid {
 
     /** A block never gets shorter than this, or a 15-minute task would be a line. */
     val MIN_BLOCK_HEIGHT: Dp = 16.dp
+
+    /** The row of untimed entries above the week's hours. It keeps its height even when empty. */
+    val UNTIMED_STRIP_HEIGHT: Dp = 52.dp
 
     /** How far a tapped or dragged point snaps, so a time is always a readable one. */
     const val SNAP_MINUTES = 15
@@ -851,9 +855,16 @@ internal fun WeekTimeGrid(
                 }
             }
 
-            if (untimed.isNotEmpty()) {
-                UnscheduledStrip(tasks = untimed, isArabic = isArabic, onOpen = onOpenTask)
-            }
+            // Untimed entries, per day, in the layout under the day names: a row of its own
+            // that the grid sits below, so it never floats over the first hour.
+            WeekUntimedRow(
+                days = days,
+                tasksByDay = tasksByDay,
+                today = today,
+                isArabic = isArabic,
+                onOpenTask = onOpenTask,
+                onOpenDay = onOpenDay
+            )
 
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 HourGutter(scroll = scroll)
@@ -865,11 +876,12 @@ internal fun WeekTimeGrid(
                         .verticalScroll(scroll)
                         .testTag("calendar_week_grid")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(TimeGrid.totalHeight)
-                    ) {
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(TimeGrid.totalHeight)
+                        ) {
                         TimeGridBackground(
                             dayColumns = days.size,
                             nowMinutes = if (todayIndex >= 0) now else null,
@@ -902,6 +914,7 @@ internal fun WeekTimeGrid(
                                     modifier = Modifier.weight(1f).fillMaxHeight()
                                 )
                             }
+                        }
                         }
                     }
                 }
@@ -1110,6 +1123,131 @@ private fun WeekDayColumn(
 
         // Drawn last, so the block he is drawing shows over anything it crosses.
         draft?.let { drawn -> DraftBlockView(draft = drawn) }
+    }
+}
+
+/**
+ * Untimed entries, one cell per day, under the day names and above the first hour.
+ *
+ * At most two fit, then a "+N" opens that day. A day with none shows nothing, and the row keeps
+ * its height either way so the grid does not jump as weeks change.
+ */
+@Composable
+private fun WeekUntimedRow(
+    days: List<Long>,
+    tasksByDay: Map<Long, List<Task>>,
+    today: Long,
+    isArabic: Boolean,
+    onOpenTask: (Task) -> Unit,
+    onOpenDay: (Long) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(TimeGrid.UNTIMED_STRIP_HEIGHT)
+            .testTag("calendar_week_untimed")
+    ) {
+        Spacer(Modifier.width(TimeGrid.GUTTER_WIDTH))
+        days.forEach { day ->
+            val start = DateTimeUtils.getStartOfDay(day)
+            val untimed = tasksByDay[start].orEmpty()
+                .filter { TimelineLayout.startMinutes(it) == null }
+                .sortedBy { it.isCompleted }
+            val shown = untimed.take(2)
+            val extra = untimed.size - shown.size
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .padding(horizontal = 1.dp),
+                verticalArrangement = Arrangement.Top
+            ) {
+                shown.forEach { task ->
+                    WeekUntimedChip(
+                        task = task,
+                        overdue = !task.isCompleted &&
+                            DateTimeUtils.getStartOfDay(task.dueDate) < today,
+                        onClick = { onOpenTask(task) }
+                    )
+                }
+                if (extra > 0) {
+                    Text(
+                        text = "+$extra",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr,
+                            lineHeight = 11.sp
+                        ),
+                        fontSize = 9.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenDay(start) }
+                            .padding(horizontal = 2.dp, vertical = 1.dp)
+                            .testTag(
+                                "calendar_week_untimed_more_" + CalendarMonth.dayOfMonth(day)
+                            )
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One untimed entry in the week: colour only, the way the week draws everything else. */
+@Composable
+private fun WeekUntimedChip(
+    task: Task,
+    overdue: Boolean,
+    onClick: () -> Unit
+) {
+    val color = CategoryColors.colorFor(task.category)
+    val occasion = task.isOccasion
+    val done = task.isCompleted
+    val haptics = LocalHapticFeedback.current
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 1.dp)
+            .background(
+                color = when {
+                    occasion -> color.copy(alpha = 0.12f)
+                    done -> color.copy(alpha = 0.35f)
+                    else -> color
+                },
+                shape = RoundedCornerShape(4.dp)
+            )
+            .border(
+                width = if (occasion || overdue) 1.dp else 0.dp,
+                color = if (overdue) MaterialTheme.colorScheme.error else color,
+                shape = RoundedCornerShape(4.dp)
+            )
+            .pointerInput(task.id) {
+                detectTapGestures(
+                    onTap = { onClick() },
+                    onLongPress = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onClick()
+                    }
+                )
+            }
+            .padding(horizontal = 2.dp, vertical = 1.dp)
+            .testTag("calendar_week_untimed_${task.id}")
+    ) {
+        Text(
+            text = task.title,
+            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 11.sp),
+            fontSize = 8.sp,
+            color = if (occasion || done) color else Color.White,
+            fontWeight = FontWeight.SemiBold,
+            textDecoration = if (done) TextDecoration.LineThrough else null,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

@@ -133,6 +133,22 @@ class CalendarScreenTest {
         return repo
     }
 
+    /** The seven day-starts the week view shows, which start on a Saturday. */
+    private fun weekDays(): List<Long> {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = DateTimeUtils.getTodayStartOfDay()
+            add(Calendar.DAY_OF_MONTH, -((get(Calendar.DAY_OF_WEEK) - Calendar.SATURDAY + 7) % 7))
+        }
+        return (0 until 7).map {
+            val day = cal.timeInMillis
+            cal.add(Calendar.DAY_OF_MONTH, 1)
+            day
+        }
+    }
+
+    private fun dayOfMonthOf(timestamp: Long): Int =
+        Calendar.getInstance().apply { timeInMillis = timestamp }.get(Calendar.DAY_OF_MONTH)
+
     private fun dayOfMonthOffset(days: Int): Int {
         val cal = Calendar.getInstance().apply {
             timeInMillis = DateTimeUtils.getTodayStartOfDay()
@@ -424,6 +440,43 @@ class CalendarScreenTest {
         compose.onNodeWithTag("calendar_day_fill")
             .assertTextContains("5س 15د", substring = true)
         screenshot("22-day-fill")
+    }
+
+    /** The week shows each day's untimed entries, two at most and then a count. */
+    @Test
+    fun theWeekShowsUntimedEntriesPerDay() {
+        // The week starts on a Saturday, so the days are picked from the week the screen opens on
+        // rather than counted from today: today may be its last day.
+        val today = dayOffset(0)
+        val week = weekDays()
+        val busy = week.last { it != today }
+        val single = week.first { it != today && it != busy }
+        show(
+            extra = listOf(
+                Task(id = "w0", title = "شرب ماء", dueDate = single, category = "صحة"),
+                Task(id = "w1", title = "دفع الفاتورة", dueDate = busy, category = "مالية"),
+                Task(id = "w2", title = "مراجعة العقد", dueDate = busy, category = "عمل"),
+                Task(id = "w3", title = "اتصال قصير", dueDate = busy, category = "شخصي")
+            )
+        )
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+
+        // Today has one, the busy day has three (two shown and a count), and days with none
+        // show nothing at all.
+        compose.onNodeWithTag("calendar_week_untimed").assertExists()
+        compose.onNodeWithTag("calendar_week_untimed_u").assertExists()
+        compose.onNodeWithTag("calendar_week_untimed_w0").assertExists()
+        compose.onNodeWithTag("calendar_week_untimed_more_" + dayOfMonthOf(busy)).assertExists()
+        assertEquals(0, compose.onAllNodesWithTag("calendar_week_untimed_w3").fetchSemanticsNodes().size)
+        screenshot("23-week-untimed")
+
+        // The count opens that day.
+        compose.onNodeWithTag("calendar_week_untimed_more_" + dayOfMonthOf(busy)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_day_screen").assertExists()
+        compose.onNodeWithTag("calendar_title")
+            .assertTextContains(dayOfMonthOf(busy).toString(), substring = true)
     }
 
     /** The month is a way in: a box opens that day's timeline. */
