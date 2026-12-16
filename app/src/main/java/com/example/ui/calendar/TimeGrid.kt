@@ -156,6 +156,73 @@ internal data class DragPreview(
     val minutes: Int
 )
 
+/** A block being drawn on empty space, before it becomes an entry. */
+internal data class DraftBlock(
+    val dayIndex: Int,
+    val startMinutes: Int,
+    val durationMinutes: Int
+) {
+    val endMinutes: Int get() = startMinutes + durationMinutes
+}
+
+/** "09:30 – 10:45", the range he is drawing, shown in the hour gutter while he draws it. */
+@Composable
+internal fun DraftRangeChip(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.primary,
+        shadowElevation = 3.dp,
+        modifier = modifier.testTag("calendar_draft_range")
+    ) {
+        Text(
+            text = text,
+            // "11:00 – 12:30" is a range of numbers, not an Arabic sentence: keep it left to
+            // right so the bidi algorithm cannot swap the two ends around.
+            style = MaterialTheme.typography.labelSmall.copy(
+                textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+            ),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}
+
+/** The block he is drawing, outlined so it reads as a draft and not as an entry. */
+@Composable
+internal fun DraftBlockView(draft: DraftBlock, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = modifier
+            .offset(y = TimeGrid.topFor(draft.startMinutes))
+            .fillMaxWidth()
+            .height(TimeGrid.heightFor(draft.durationMinutes))
+            .padding(horizontal = 2.dp, vertical = 1.dp)
+            .background(color.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+            .border(2.dp, color, RoundedCornerShape(8.dp))
+            .testTag("calendar_draft")
+    )
+}
+
+/** The text a draft shows: its start and its end, so the range is readable while he drags. */
+internal fun draftRangeText(draft: DraftBlock): String =
+    TimeGrid.formatHourMinute(draft.startMinutes) + " – " +
+        TimeGrid.formatHourMinute(draft.endMinutes.coerceAtMost(TimeGrid.HOURS_IN_DAY * 60))
+
+/**
+ * Reads a long press on empty space into a block: the press is the anchor, and dragging either
+ * way grows the block from it in quarter hours. A press with no drag gives half an hour.
+ */
+internal fun draftFrom(anchorMinutes: Int, currentMinutes: Int): DraftBlock {
+    val from = minOf(anchorMinutes, currentMinutes)
+    val to = maxOf(anchorMinutes, currentMinutes)
+    val start = from.coerceIn(0, TimeGrid.HOURS_IN_DAY * 60 - TimeGrid.SNAP_MINUTES)
+    // A plain long press is a half-hour; a drag is as long as it was drawn, in quarter hours.
+    val length = (to - from).coerceAtLeast(30)
+        .coerceAtMost(TimeGrid.HOURS_IN_DAY * 60 - start)
+    return DraftBlock(dayIndex = 0, startMinutes = start, durationMinutes = length)
+}
+
 /** Which edge of a block is being pulled. */
 internal enum class ResizeEdge { TOP, BOTTOM }
 
@@ -705,6 +772,7 @@ internal fun WeekTimeGrid(
     onOpenTask: (Task) -> Unit,
     onMoveTask: (Task, Long, String?) -> Unit,
     onResizeTask: (Task, Long, String?, Int) -> Unit,
+    onCreateAt: (Long, Int, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val days = remember(anchor) { CalendarMonth.week(anchor) }
@@ -755,6 +823,9 @@ internal fun WeekTimeGrid(
                 .filter { TimelineLayout.startMinutes(it) == null }
                 .sortedBy { it.isCompleted }
         }
+
+        // The block being drawn on empty space, if any.
+        var draft by remember { mutableStateOf<DraftBlock?>(null) }
 
         LaunchedEffect(drag.state != null) {
             if (drag.state != null) drag.autoScroll(scroll)
@@ -816,6 +887,18 @@ internal fun WeekTimeGrid(
                                     onOpenTask = onOpenTask,
                                     onMoveTask = onMoveTask,
                                     onResizeTask = onResizeTask,
+                                    draft = draft?.takeIf { it.dayIndex == index },
+                                    onDraftChange = { draft = it?.copy(dayIndex = index) },
+                                    onDraftDone = { drawn ->
+                                        draft = null
+                                        if (drawn != null) {
+                                            onCreateAt(
+                                                dayStarts[index],
+                                                drawn.startMinutes,
+                                                drawn.durationMinutes
+                                            )
+                                        }
+                                    },
                                     modifier = Modifier.weight(1f).fillMaxHeight()
                                 )
                             }
@@ -823,6 +906,14 @@ internal fun WeekTimeGrid(
                     }
                 }
             }
+        }
+
+        // The range he is drawing, in the gutter where the hours are.
+        draft?.let { drawn ->
+            DraftRangeChip(
+                text = draftRangeText(drawn),
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp)
+            )
         }
 
         // Where it would land, and how long it would be, while it is still in the air.
@@ -897,6 +988,9 @@ private fun WeekDayColumn(
     slots: List<TimelineLayout.Slot>,
     dayIndex: Int,
     drag: TimeGridDrag,
+    draft: DraftBlock?,
+    onDraftChange: (DraftBlock?) -> Unit,
+    onDraftDone: (DraftBlock?) -> Unit,
     onOpenDay: () -> Unit,
     onOpenTask: (Task) -> Unit,
     onMoveTask: (Task, Long, String?) -> Unit,
@@ -908,20 +1002,48 @@ private fun WeekDayColumn(
         val lifted = drag.state
 
         // Declared before the blocks so it sits behind them: a tap on an entry belongs to it.
+        // A tap opens the day; a long press on empty space draws a block at that hour.
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .pointerInput(onOpenDay) {
+                .testTag("calendar_week_empty_" + dayIndex)
+                .pointerInput(dayIndex) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        val up = waitForUpOrCancellation()
-                        if (up != null) {
-                            up.consume()
-                            onOpenDay()
+                        val longPress = awaitLongPressOrCancellation(down.id)
+                        if (longPress == null) {
+                            val up = waitForUpOrCancellation()
+                            if (up != null) {
+                                up.consume()
+                                onOpenDay()
+                            }
+                        } else {
+                            val gridHeight = size.height.toFloat()
+                            val anchor = TimeGrid.minutesAt(longPress.position.y, gridHeight)
+                            var drawn = draftFrom(anchor, anchor)
+                            onDraftChange(drawn)
+                            var ended = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                drawn = draftFrom(
+                                    anchor,
+                                    TimeGrid.minutesAt(change.position.y, gridHeight)
+                                )
+                                onDraftChange(drawn)
+                                if (change.changedToUpIgnoreConsumed()) {
+                                    change.consume()
+                                    ended = true
+                                    break
+                                }
+                                change.consume()
+                            }
+                            onDraftDone(if (ended) drawn else null)
                         }
                     }
                 }
         )
+
 
         slots.forEach { slot ->
             val isDragging = lifted?.task?.id == slot.task.id
@@ -985,6 +1107,9 @@ private fun WeekDayColumn(
                 )
             }
         }
+
+        // Drawn last, so the block he is drawing shows over anything it crosses.
+        draft?.let { drawn -> DraftBlockView(draft = drawn) }
     }
 }
 

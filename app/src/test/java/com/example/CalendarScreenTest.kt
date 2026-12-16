@@ -292,6 +292,85 @@ class CalendarScreenTest {
         }
     }
 
+    /**
+     * Drawing on empty space: a long press anchors a block, dragging gives it a length, and the
+     * sheet opens already holding both.
+     */
+    @Test
+    fun drawingOnEmptySpaceStartsABlockWithThatLength() {
+        val repo = show()
+
+        // Where 11:00 sits inside the grid, read off a block whose hour is known, so the test
+        // does not depend on where the grid happens to be scrolled.
+        val emptyTop = compose.onNodeWithTag("calendar_day_empty")
+            .fetchSemanticsNode().boundsInRoot.top
+        val nineThirtyTop = compose.onNodeWithTag("calendar_block_a")
+            .fetchSemanticsNode().boundsInRoot.top
+        val hourPx = with(compose.density) { 54.dp.toPx() }
+        val elevenOClock = (nineThirtyTop - emptyTop) + hourPx * 1.5f
+
+        val grid = compose.onNodeWithTag("calendar_day_empty")
+        grid.performTouchInput { down(Offset(center.x, elevenOClock)) }
+        compose.mainClock.advanceTimeBy(800)
+        compose.waitForIdle()
+
+        // While the finger is down: the draft block and the live range are on screen.
+        compose.onNodeWithTag("calendar_draft").assertExists()
+        compose.onNodeWithTag("calendar_draft_range").assertExists()
+        screenshot("18-draw-draft")
+
+        // Dragged to half past twelve: an hour and a half.
+        grid.performTouchInput {
+            moveTo(Offset(center.x, elevenOClock + hourPx * 1.5f))
+            up()
+        }
+        compose.waitForIdle()
+
+        // The sheet is open, already holding the drawn length and the drawn start.
+        compose.onNodeWithTag("task_duration_value").assertTextEquals("ساعة ونصف")
+
+        compose.onNodeWithTag("task_title_input").performTextInput("بلوك مرسوم")
+        compose.onNodeWithTag("submit_task_form_btn").performClick()
+        compose.waitForIdle()
+
+        val created = repo.store.value.first { it.title == "بلوك مرسوم" }
+        assertEquals("11:00", created.dueTime)
+        assertEquals(90, created.durationMinutes)
+        assertEquals(DateTimeUtils.getTodayStartOfDay(), DateTimeUtils.getStartOfDay(created.dueDate))
+        screenshot("19-draw-created")
+    }
+
+    /** Dismissing the sheet leaves nothing behind: nothing is written until it is saved. */
+    @Test
+    fun dismissingTheDrawnSheetCreatesNothing() {
+        val repo = show()
+        val before = repo.store.value.size
+
+        val emptyTop = compose.onNodeWithTag("calendar_day_empty")
+            .fetchSemanticsNode().boundsInRoot.top
+        val nineThirtyTop = compose.onNodeWithTag("calendar_block_a")
+            .fetchSemanticsNode().boundsInRoot.top
+        val hourPx = with(compose.density) { 54.dp.toPx() }
+        val elevenOClock = (nineThirtyTop - emptyTop) + hourPx * 1.5f
+
+        val grid = compose.onNodeWithTag("calendar_day_empty")
+        grid.performTouchInput { down(Offset(center.x, elevenOClock)) }
+        compose.mainClock.advanceTimeBy(800)
+        compose.waitForIdle()
+        grid.performTouchInput {
+            moveTo(Offset(center.x, elevenOClock + hourPx))
+            up()
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("task_form_sheet").assertExists()
+
+        compose.onNodeWithTag("calendar_mode_week").assertExists()
+        // Closing the sheet without saving leaves the day exactly as it was.
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitForIdle()
+        assertEquals(before, repo.store.value.size)
+    }
+
     /** The month is a way in: a box opens that day's timeline. */
     @Test
     fun aMonthBoxOpensThatDaysTimeline() {

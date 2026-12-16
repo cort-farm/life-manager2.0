@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -343,6 +345,9 @@ fun CalendarScreen(
                         resizeWithUndo(task, newDay, newTime, duration)
                     },
                     onTapMinutes = { minutes -> addingAt = AddAt(selectedDay, minutes) },
+                    onCreateAt = { day, start, duration ->
+                        addingAt = AddAt(day, start, duration)
+                    },
                     onAddWithoutTime = { addingAt = AddAt(selectedDay, NO_TIME) },
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
@@ -360,6 +365,9 @@ fun CalendarScreen(
                     onMoveTask = { task, newDay, newTime -> moveWithUndo(task, newDay, newTime) },
                     onResizeTask = { task, newDay, newTime, duration ->
                         resizeWithUndo(task, newDay, newTime, duration)
+                    },
+                    onCreateAt = { day, start, duration ->
+                        addingAt = AddAt(day, start, duration)
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
@@ -459,6 +467,7 @@ fun CalendarScreen(
         TaskFormBottomSheet(
             initialDueDate = at.day,
             initialDueTime = if (at.minutes == NO_TIME) null else TimeGrid.formatHourMinute(at.minutes),
+            initialDurationMinutes = at.duration,
             hideTimeField = true,
             showDurationField = true,
             isArabic = isArabic,
@@ -541,7 +550,7 @@ private fun CalendarModeRow(
 }
 
 /** A new entry starting on [day] at [minutes] past midnight, or with no hour at all. */
-private data class AddAt(val day: Long, val minutes: Int)
+private data class AddAt(val day: Long, val minutes: Int, val duration: Int = 30)
 
 private const val NO_TIME = -1
 
@@ -658,6 +667,7 @@ private fun DayPane(
     onMoveTask: (Task, Long, String?) -> Unit,
     onResizeTask: (Task, Long, String?, Int) -> Unit,
     onTapMinutes: (Int) -> Unit,
+    onCreateAt: (Long, Int, Int) -> Unit,
     onAddWithoutTime: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -711,6 +721,7 @@ private fun DayPane(
             onMoveTask = onMoveTask,
             onResizeTask = onResizeTask,
             onTapMinutes = onTapMinutes,
+            onCreateAt = onCreateAt,
             modifier = Modifier.weight(1f).fillMaxWidth()
         )
 
@@ -843,6 +854,7 @@ private fun DayTimeline(
     onMoveTask: (Task, Long, String?) -> Unit,
     onResizeTask: (Task, Long, String?, Int) -> Unit,
     onTapMinutes: (Int) -> Unit,
+    onCreateAt: (Long, Int, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val now = rememberNowMinutes()
@@ -876,8 +888,19 @@ private fun DayTimeline(
             TimelineLayout.place(withPreview)
         }
 
+        // The block being drawn on empty space, if any.
+        var draft by remember { mutableStateOf<DraftBlock?>(null) }
+
         LaunchedEffect(drag.state != null) {
             if (drag.state != null) drag.autoScroll(scroll)
+        }
+
+        // The range he is drawing, in the gutter where the hours are.
+        draft?.let { drawn ->
+            DraftRangeChip(
+                text = draftRangeText(drawn),
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp)
+            )
         }
 
         // Where it would land, and how long it would be, while it is still in the air.
@@ -917,17 +940,55 @@ private fun DayTimeline(
                         modifier = Modifier.matchParentSize()
                     )
 
-                    // Behind the blocks, so a tap on an entry belongs to the entry.
+                    // Behind the blocks, so a tap on an entry belongs to the entry. A tap starts
+                    // an entry at that hour, as it always has; a long press draws one from there.
                     Box(
                         modifier = Modifier
                             .matchParentSize()
+                            .testTag("calendar_day_empty")
                             .pointerInput(day) {
                                 awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false)
-                                    val up = waitForUpOrCancellation()
-                                    if (up != null) {
-                                        up.consume()
-                                        onTapMinutes(TimeGrid.minutesAt(up.position.y, size.height.toFloat()))
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val longPress = awaitLongPressOrCancellation(down.id)
+                                    if (longPress == null) {
+                                        val up = waitForUpOrCancellation()
+                                        if (up != null) {
+                                            up.consume()
+                                            onTapMinutes(
+                                                TimeGrid.minutesAt(
+                                                    up.position.y,
+                                                    size.height.toFloat()
+                                                )
+                                            )
+                                        }
+                                    } else {
+                                        val gridHeight = size.height.toFloat()
+                                        val anchor =
+                                            TimeGrid.minutesAt(longPress.position.y, gridHeight)
+                                        var drawn = draftFrom(anchor, anchor)
+                                        draft = drawn
+                                        var ended = false
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change =
+                                                event.changes.firstOrNull { it.id == down.id }
+                                                    ?: break
+                                            drawn = draftFrom(
+                                                anchor,
+                                                TimeGrid.minutesAt(change.position.y, gridHeight)
+                                            )
+                                            draft = drawn
+                                            if (change.changedToUpIgnoreConsumed()) {
+                                                change.consume()
+                                                ended = true
+                                                break
+                                            }
+                                            change.consume()
+                                        }
+                                        draft = null
+                                        if (ended) {
+                                            onCreateAt(day, drawn.startMinutes, drawn.durationMinutes)
+                                        }
                                     }
                                 }
                             }
@@ -992,6 +1053,9 @@ private fun DayTimeline(
                             )
                         }
                     }
+
+                    // Drawn last, so the block he is drawing shows even over an entry it crosses.
+                    draft?.let { drawn -> DraftBlockView(draft = drawn) }
                 }
                 // Room under the last hour, so a block at the end of the day can scroll clear of
                 // the button that sits at the bottom of this screen.

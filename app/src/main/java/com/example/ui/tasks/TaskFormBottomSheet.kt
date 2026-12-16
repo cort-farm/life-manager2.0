@@ -88,6 +88,8 @@ fun TaskFormBottomSheet(
     hideTimeField: Boolean = false,
     /** The calendar draws a block as tall as its duration, so it offers the length here. */
     showDurationField: Boolean = false,
+    /** A length already chosen by drawing a block on the grid, so the sheet starts from it. */
+    initialDurationMinutes: Int = 30,
     /** Marks the task done without leaving the sheet; the calendar used a tap for this. */
     onToggleDone: ((Boolean) -> Unit)? = null,
     /** Deletes the task. The caller offers an undo, so this asks nothing first. */
@@ -132,7 +134,9 @@ fun TaskFormBottomSheet(
     }
 
     var dueTime by remember { mutableStateOf(taskToEdit?.dueTime ?: initialDueTime ?: "") }
-    var durationMinutes by remember { mutableStateOf(taskToEdit?.durationMinutes ?: 30) }
+    var durationMinutes by remember {
+        mutableStateOf(taskToEdit?.durationMinutes ?: initialDurationMinutes)
+    }
     var kind by remember { mutableStateOf(taskToEdit?.kind ?: TaskKind.TASK) }
     var done by remember { mutableStateOf(taskToEdit?.isCompleted ?: false) }
     var priority by remember { mutableStateOf(taskToEdit?.priority ?: TaskPriority.MEDIUM) }
