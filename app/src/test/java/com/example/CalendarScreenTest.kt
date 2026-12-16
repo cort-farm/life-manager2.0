@@ -342,7 +342,10 @@ class CalendarScreenTest {
      */
     @Test
     fun drawingOnEmptySpaceStartsABlockWithThatLength() {
-        val repo = show()
+        // A fixed clock, so the grid opens where the test expects it to: with the real
+        // time late in the day, the 09:30 block is scrolled out of view and its measured
+        // place is clipped, which moved the hour this test draws at.
+        val repo = show(nowMinutes = 10 * 60)
 
         // Where 11:00 sits inside the grid, read off a block whose hour is known, so the test
         // does not depend on where the grid happens to be scrolled.
