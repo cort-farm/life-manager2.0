@@ -6,6 +6,7 @@ import com.example.data.AppContainer
 import com.example.data.TaskRepository
 import com.example.model.RecurrenceType
 import com.example.model.Task
+import com.example.model.TaskKind
 import com.example.model.TaskPriority
 import com.example.ui.celebration.CelebrationCenter
 import com.example.ui.celebration.CelebrationKind
@@ -76,15 +77,18 @@ class TasksViewModel(
     ) { storedTasks, filter, today, selectedIds ->
         // "Today" shows only today's tasks; "All" shows every saved task grouped by date.
         // Tasks of other dates stay saved either way; nothing is deleted here.
+        // Occasions live in the calendar: they are not things to finish, so they are not listed
+        // here and they never move the progress figure.
         val allTasks = storedTasks
-        val todayTasks = allTasks.filter { DateTimeUtils.getStartOfDay(it.dueDate) == today }
+        val tasks = allTasks.filter { it.kind == TaskKind.TASK }
+        val todayTasks = tasks.filter { DateTimeUtils.getStartOfDay(it.dueDate) == today }
         val todayCompleted = todayTasks.count { it.isCompleted }
-        val overdueTasks = allTasks.filter { !it.isCompleted && DateTimeUtils.isPast(it.dueDate) }
+        val overdueTasks = tasks.filter { !it.isCompleted && DateTimeUtils.isPast(it.dueDate) }
 
         // Filtered list
         val filtered = when (filter) {
             TaskFilter.TODAY -> todayTasks
-            TaskFilter.ALL -> allTasks
+            TaskFilter.ALL -> tasks
         }
 
         // Build logical date groups
@@ -115,7 +119,7 @@ class TasksViewModel(
             }
 
             // Tomorrow group
-            val tomorrowTasks = allTasks.filter { !it.isCompleted && DateTimeUtils.isTomorrow(it.dueDate) }
+            val tomorrowTasks = tasks.filter { !it.isCompleted && DateTimeUtils.isTomorrow(it.dueDate) }
             if (tomorrowTasks.isNotEmpty()) {
                 groups.add(
                     TaskGroup(
@@ -127,7 +131,7 @@ class TasksViewModel(
             }
 
             // Upcoming group (later dates)
-            val upcomingTasks = allTasks.filter { !it.isCompleted && !DateTimeUtils.isToday(it.dueDate) && !DateTimeUtils.isTomorrow(it.dueDate) && !DateTimeUtils.isPast(it.dueDate) }
+            val upcomingTasks = tasks.filter { !it.isCompleted && !DateTimeUtils.isToday(it.dueDate) && !DateTimeUtils.isTomorrow(it.dueDate) && !DateTimeUtils.isPast(it.dueDate) }
             if (upcomingTasks.isNotEmpty()) {
                 groups.add(
                     TaskGroup(
@@ -139,7 +143,7 @@ class TasksViewModel(
             }
 
             // Completed group (all completed tasks)
-            val completedTasks = allTasks.filter { it.isCompleted }
+            val completedTasks = tasks.filter { it.isCompleted }
             if (completedTasks.isNotEmpty()) {
                 groups.add(
                     TaskGroup(
@@ -222,7 +226,9 @@ class TasksViewModel(
     fun toggleTask(taskId: String) {
         val state = uiState.value
         val task = state.allTasks.find { it.id == taskId }
-        val completing = task != null && !task.isCompleted
+        // An occasion has nothing to finish, so there is nothing to toggle.
+        if (task == null || task.isOccasion) return
+        val completing = !task.isCompleted
         viewModelScope.launch {
             repository.toggleTaskCompletion(taskId)
             if (completing) celebrateCompletion(state)
@@ -287,6 +293,16 @@ class TasksViewModel(
         _taskToEdit.value = task
     }
 
+    /** Deletes a task straight away. The caller offers an undo, so nothing is confirmed first. */
+    fun deleteTaskNow(taskId: String) {
+        viewModelScope.launch { repository.deleteTask(taskId) }
+    }
+
+    /** Undo of [deleteTaskNow]: the same task, same id, back where it was. */
+    fun restoreTask(task: Task) {
+        viewModelScope.launch { repository.addTask(task) }
+    }
+
     fun addTask(
         title: String,
         description: String,
@@ -296,7 +312,8 @@ class TasksViewModel(
         category: String,
         recurrenceType: RecurrenceType = RecurrenceType.NONE,
         recurrenceDays: Set<Int> = emptySet(),
-        durationMinutes: Int = 30
+        durationMinutes: Int = 30,
+        kind: TaskKind = TaskKind.TASK
     ) {
         viewModelScope.launch {
             val days = TaskRecurrence.effectiveDays(recurrenceType, recurrenceDays, dueDate)
@@ -310,6 +327,7 @@ class TasksViewModel(
                 dueDate = firstDate,
                 dueTime = dueTime?.trim().takeIf { !it.isNullOrBlank() },
                 durationMinutes = durationMinutes.coerceAtLeast(15),
+                kind = kind,
                 priority = priority,
                 category = category.trim().ifBlank { "عام" },
                 recurrenceType = recurrenceType,
@@ -341,7 +359,9 @@ class TasksViewModel(
         priority: TaskPriority,
         category: String,
         recurrenceType: RecurrenceType = RecurrenceType.NONE,
-        recurrenceDays: Set<Int> = emptySet()
+        recurrenceDays: Set<Int> = emptySet(),
+        durationMinutes: Int? = null,
+        kind: TaskKind? = null
     ) {
         viewModelScope.launch {
             val current = uiState.value.allTasks.find { it.id == id } ?: return@launch
@@ -355,7 +375,11 @@ class TasksViewModel(
                 dueDate = dueDate,
                 dueTime = dueTime?.trim().takeIf { !it.isNullOrBlank() },
                 priority = priority,
-                category = category.trim().ifBlank { "عام" }
+                category = category.trim().ifBlank { "عام" },
+                // Left out when the caller does not offer a length, so an edit that has nothing
+                // to do with duration keeps the one the task already had.
+                durationMinutes = (durationMinutes ?: current.durationMinutes).coerceAtLeast(15),
+                kind = kind ?: current.kind
             )
             repository.updateTask(updated)
             _taskToEdit.value = null

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Repeat
@@ -63,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.RecurrenceType
 import com.example.model.Task
+import com.example.model.TaskKind
 import com.example.model.TaskPriority
 import com.example.util.DateTimeUtils
 import java.util.Calendar
@@ -84,6 +86,12 @@ fun TaskFormBottomSheet(
     initialDueTime: String? = null,
     /** The calendar sets the time by where he taps, so it does not ask for it again. */
     hideTimeField: Boolean = false,
+    /** The calendar draws a block as tall as its duration, so it offers the length here. */
+    showDurationField: Boolean = false,
+    /** Marks the task done without leaving the sheet; the calendar used a tap for this. */
+    onToggleDone: ((Boolean) -> Unit)? = null,
+    /** Deletes the task. The caller offers an undo, so this asks nothing first. */
+    onDelete: (() -> Unit)? = null,
     isArabic: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (
@@ -94,7 +102,9 @@ fun TaskFormBottomSheet(
         priority: TaskPriority,
         category: String,
         recurrenceType: RecurrenceType,
-        recurrenceDays: Set<Int>
+        recurrenceDays: Set<Int>,
+        durationMinutes: Int,
+        kind: TaskKind
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -122,6 +132,9 @@ fun TaskFormBottomSheet(
     }
 
     var dueTime by remember { mutableStateOf(taskToEdit?.dueTime ?: initialDueTime ?: "") }
+    var durationMinutes by remember { mutableStateOf(taskToEdit?.durationMinutes ?: 30) }
+    var kind by remember { mutableStateOf(taskToEdit?.kind ?: TaskKind.TASK) }
+    var done by remember { mutableStateOf(taskToEdit?.isCompleted ?: false) }
     var priority by remember { mutableStateOf(taskToEdit?.priority ?: TaskPriority.MEDIUM) }
     var category by remember { mutableStateOf(taskToEdit?.category ?: if (isArabic) "عمل" else "Work") }
 
@@ -197,6 +210,27 @@ fun TaskFormBottomSheet(
                 }
             }
 
+            // Editing a task from the calendar offers delete right here, where he is looking.
+            if (onDelete != null) {
+                TextButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("task_delete_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.size(4.dp))
+                    Text(
+                        text = if (isArabic) "حذف المهمة" else "Delete task",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+
             // Everything below the title scrolls; the primary action does not,
             // so it stays under the thumb and above the keyboard.
             Column(
@@ -206,7 +240,61 @@ fun TaskFormBottomSheet(
                     .verticalScroll(rememberScrollState())
             ) {
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // What this entry is. A task is something to finish; an occasion is something that
+            // happens, so it is shown and it reminds, and there is nothing to tick off.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TaskKind.values().forEach { option ->
+                    val selected = kind == option
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { kind = option }
+                            .testTag("task_kind_" + option.name.lowercase())
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = if (isArabic) option.titleAr else option.titleEn,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                }
+                            )
+                            Text(
+                                text = if (option == TaskKind.TASK) {
+                                    if (isArabic) "إنجاز" else "To finish"
+                                } else {
+                                    if (isArabic) "عرض وتذكير" else "Shown and reminds"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             // Title input
             OutlinedTextField(
@@ -230,6 +318,58 @@ fun TaskFormBottomSheet(
             )
 
             Spacer(modifier = Modifier.height(4.dp))
+
+            // Done belongs to the task, not the block: the calendar used to flip it on a tap,
+            // and a tap now opens the task, so the same one tap lives here.
+            if (onToggleDone != null && isEditing && kind == TaskKind.TASK) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (done) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            done = !done
+                            onToggleDone(done)
+                        }
+                        .testTag("task_done_toggle")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = if (done) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text(
+                            text = if (done) {
+                                if (isArabic) "منجزة" else "Done"
+                            } else {
+                                if (isArabic) "تمييزها كمنجزة" else "Mark as done"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (done) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+            }
 
             TextButton(
                 onClick = { showMore = !showMore },
@@ -353,6 +493,54 @@ fun TaskFormBottomSheet(
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+
+            // How long the task takes. On the calendar this is the block's height, so changing
+            // it here makes the block taller or shorter without asking for a time.
+            if (showDurationField) {
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Schedule,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isArabic) "المدة" else "Duration",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = durationLabel(durationMinutes, isArabic),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("task_duration_value")
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DURATION_CHOICES.forEach { minutes ->
+                        FilterChip(
+                            selected = durationMinutes == minutes,
+                            onClick = { durationMinutes = minutes },
+                            label = { Text(durationLabel(minutes, isArabic)) },
+                            modifier = Modifier.testTag("task_duration_$minutes"),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
                 }
             }
 
@@ -607,7 +795,9 @@ fun TaskFormBottomSheet(
                             priority,
                             category,
                             recurrenceType,
-                            if (recurrenceType == RecurrenceType.CUSTOM) customDays else emptySet()
+                            if (recurrenceType == RecurrenceType.CUSTOM) customDays else emptySet(),
+                            durationMinutes,
+                            kind
                         )
                         onDismiss()
                     }
@@ -667,5 +857,28 @@ fun TaskFormBottomSheet(
         ) {
             DatePicker(state = datePickerState)
         }
+    }
+}
+
+/** The lengths a task can take. The calendar draws a block as tall as the one picked here. */
+private val DURATION_CHOICES = listOf(15, 30, 45, 60, 90, 120, 180)
+
+/** "30 د" / "ساعة ونصف" / "2h", with the Arabic plural forms a count of hours actually takes. */
+internal fun durationLabel(minutes: Int, isArabic: Boolean): String {
+    if (!isArabic) {
+        return when (minutes) {
+            60 -> "1h"
+            90 -> "1.5h"
+            120 -> "2h"
+            180 -> "3h"
+            else -> "${minutes}m"
+        }
+    }
+    return when (minutes) {
+        60 -> "ساعة"
+        90 -> "ساعة ونصف"
+        120 -> "ساعتان"
+        180 -> "3 ساعات"
+        else -> "$minutes د"
     }
 }

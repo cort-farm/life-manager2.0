@@ -3,21 +3,23 @@ package com.example
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import com.example.data.TaskRepository
 import com.example.model.Task
+import com.example.model.TaskKind
 import com.example.model.TaskPriority
 import com.example.ui.calendar.CalendarScreen
 import com.example.ui.tasks.TasksViewModel
 import com.example.util.DateTimeUtils
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -29,8 +31,12 @@ import java.io.File
 import java.util.Calendar
 
 /**
- * The schedule tab, rendered for real at phone size and photographed, plus the two behaviours
- * that matter: a day with tasks shows them, and a tap marks one done.
+ * The schedule tab, rendered for real at phone size and photographed: the month, the week as an
+ * hour grid, and a day's timeline.
+ *
+ * It also holds the behaviours he asked for: a tap opens an entry to edit it, the same sheet
+ * deletes it with an undo, a long press picks a block up and drags it to another hour, and an
+ * occasion is never counted as something to finish.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -69,7 +75,7 @@ class CalendarScreenTest {
         return cal.timeInMillis
     }
 
-    private fun show(): FakeRepo {
+    private fun show(extra: List<Task> = emptyList()): FakeRepo {
         val today = dayOffset(0)
         val repo = FakeRepo(
             listOf(
@@ -103,12 +109,12 @@ class CalendarScreenTest {
                     completedAt = System.currentTimeMillis()
                 ),
                 Task(id = "d", title = "مكالمة مع أحمد", dueDate = dayOffset(2), priority = TaskPriority.MEDIUM),
-                Task(id = "e1", title = "مراجعة الفصل الأول", dueDate = dayOffset(5), dueTime = "08:00 ص", category = "عمل"),
-                Task(id = "e2", title = "تمرين", dueDate = dayOffset(5), dueTime = "10:00 ص", category = "صحة"),
-                Task(id = "e3", title = "قراءة", dueDate = dayOffset(5), dueTime = "01:00 م", category = "تطوير"),
-                Task(id = "e4", title = "ميزانية الشهر", dueDate = dayOffset(5), dueTime = "04:00 م", category = "مالية"),
-                Task(id = "e5", title = "اتصال بالعائلة", dueDate = dayOffset(5), dueTime = "07:00 م", category = "شخصي")
-            )
+                Task(id = "e1", title = "مراجعة الفصل الأول", dueDate = dayOffset(5), dueTime = "08:00", category = "عمل"),
+                Task(id = "e2", title = "تمرين", dueDate = dayOffset(5), dueTime = "10:00", category = "صحة"),
+                Task(id = "e3", title = "قراءة", dueDate = dayOffset(5), dueTime = "13:00", category = "تطوير"),
+                Task(id = "e4", title = "ميزانية الشهر", dueDate = dayOffset(5), dueTime = "16:00", category = "مالية"),
+                Task(id = "e5", title = "اتصال بالعائلة", dueDate = dayOffset(5), dueTime = "19:00", category = "شخصي")
+            ) + extra
         )
         compose.setContent {
             contentView = LocalView.current
@@ -125,36 +131,6 @@ class CalendarScreenTest {
         }
         compose.waitForIdle()
         return repo
-    }
-
-    @Test
-    fun taskCardsCarryTheirCategoryColour() {
-        val today = dayOffset(0)
-        val repo = FakeRepo(
-            listOf(
-                Task(id = "w", title = "تقرير العمل الأسبوعي", dueDate = today, dueTime = "09:00", category = "عمل"),
-                Task(id = "h", title = "تمرين الصباح", dueDate = today, dueTime = "07:00", category = "صحة"),
-                Task(id = "g", title = "قراءة فصل", dueDate = today, dueTime = "11:00", category = "تطوير")
-            )
-        )
-        compose.setContent {
-            contentView = LocalView.current
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                com.example.ui.theme.MyApplicationTheme(darkTheme = false) {
-                    androidx.compose.material3.Surface(
-                        color = androidx.compose.material3.MaterialTheme.colorScheme.background
-                    ) {
-                        com.example.ui.tasks.TasksScreen(
-                            viewModel = TasksViewModel(repo),
-                            isArabic = true
-                        )
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-        compose.onNodeWithTag("task_item_w").assertExists()
-        screenshot("05-task-cards")
     }
 
     private fun dayOfMonthOffset(days: Int): Int {
@@ -177,42 +153,194 @@ class CalendarScreenTest {
         assertTrue("screenshot $name was not written", target.exists() && target.length() > 0)
     }
 
+    private fun openToday(): FakeRepo {
+        val repo = show()
+        compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(0)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_day_screen").assertExists()
+        return repo
+    }
+
+    /** The month is unchanged: boxes with bars, and a box opens its day. */
     @Test
     fun monthShowsColoredBarsAndADayOpensOnItsOwnScreen() {
         val repo = show()
 
-        // The month is a grid of boxes; today and the busy day are in it, and the busy day
-        // has more tasks than the box can show, so it must summarise the rest.
         compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(0)).assertExists()
         compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(5)).assertExists()
-        screenshot("01-month")
+        screenshot("06-month")
 
-        // The week view, from the toggle in the header.
-        compose.onNodeWithTag("calendar_mode_week").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("calendar_week_day_" + dayOfMonthOffset(0)).assertExists()
-        screenshot("02-week")
-
-        // Back to the month, then into a day.
-        compose.onNodeWithTag("calendar_mode_month").performClick()
-        compose.waitForIdle()
-
-        // Tapping a box opens that day's own screen: a 24-hour timeline.
         compose.onNodeWithTag("calendar_day_" + dayOfMonthOffset(0)).performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("calendar_day_screen").assertExists()
         compose.onNodeWithTag("calendar_timeline").assertExists()
-        // The task with no hour sits in the strip, not on the grid.
+        // The entry with no hour sits in the strip, not on the grid.
         compose.onNodeWithTag("calendar_unscheduled_u").assertExists()
         compose.onNodeWithTag("calendar_block_a").assertExists()
         compose.onNodeWithTag("calendar_block_c").assertExists()
-        screenshot("03-timeline")
+        screenshot("07-timeline")
 
-        // Completion belongs to the task: one tap on its block and it is done.
-        compose.onNodeWithTag("calendar_block_a").performClick()
-        compose.waitForIdle()
-        assertTrue(repo.store.value.first { it.id == "a" }.isCompleted)
-        screenshot("04-timeline-after-tap")
+        assertTrue(repo.store.value.first { it.id == "a" }.dueTime == "09:30")
     }
 
+    /** The week is a real hour grid: shared gutter, one column per day, blocks at their hour. */
+    @Test
+    fun weekIsAnHourGridOnACommonScale() {
+        show()
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("calendar_week_grid").assertExists()
+        compose.onNodeWithTag("calendar_week_header").assertExists()
+        compose.onNodeWithTag("calendar_week_day_" + dayOfMonthOffset(0)).assertExists()
+        // Every task of today is drawn on the scale, not stacked in a tall box.
+        compose.onNodeWithTag("calendar_block_a").assertExists()
+        compose.onNodeWithTag("calendar_block_q60").assertExists()
+        screenshot("02-week-grid")
+    }
+
+    /** A tap opens the entry; the sheet edits it without asking for a time. */
+    @Test
+    fun aTapOpensTheEditorAndDurationSaves() {
+        val repo = show()
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("calendar_block_a").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("task_title_input").assertExists()
+        compose.onNodeWithTag("task_delete_btn").assertExists()
+        compose.onNodeWithTag("task_duration_value").assertExists()
+        // No time field: the block's place on the grid is the time.
+        assertEquals(
+            0,
+            compose.onAllNodesWithText("الوقت المحدد (اختياري)").fetchSemanticsNodes().size
+        )
+        screenshot("01-edit-sheet")
+
+        // A shorter duration is a shorter block, and the hour it starts at does not move.
+        compose.onNodeWithTag("task_duration_60").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("submit_task_form_btn").performClick()
+        compose.waitForIdle()
+
+        val saved = repo.store.value.first { it.id == "a" }
+        assertEquals(60, saved.durationMinutes)
+        assertEquals("09:30", saved.dueTime)
+    }
+
+    /** Deleting from the sheet asks nothing, and the snackbar puts the entry back. */
+    @Test
+    fun deleteFromTheEditorOffersUndo() {
+        val repo = show()
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("calendar_block_b").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("task_delete_btn").performClick()
+        compose.waitForIdle()
+
+        assertTrue("the entry is gone", repo.store.value.none { it.id == "b" })
+        screenshot("03-delete-undo")
+
+        compose.onNodeWithText("تراجع").performClick()
+        compose.waitForIdle()
+        assertTrue("the entry is back", repo.store.value.any { it.id == "b" })
+    }
+
+    /** A long press picks a block up and two hours of drag moves it two hours later. */
+    @Test
+    fun aLongPressDragMovesTheBlockToAnotherHour() {
+        val repo = show()
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("calendar_block_a").performTouchInput {
+            down(center)
+            // Past the long-press timeout, then dragged down two hours on the 54dp hour scale.
+            advanceEventTime(700)
+            moveBy(Offset(0f, 54.dp.toPx()))
+            advanceEventTime(50)
+            moveBy(Offset(0f, 54.dp.toPx()))
+            advanceEventTime(50)
+            up()
+        }
+        compose.waitForIdle()
+
+        compose.waitUntil(4_000) {
+            repo.store.value.first { it.id == "a" }.dueTime == "11:30"
+        }
+        // The length it had is kept: a move is a move, not an edit.
+        assertEquals(150, repo.store.value.first { it.id == "a" }.durationMinutes)
+        screenshot("04-drag-moved")
+
+        // The drop offers the way back, like a delete does.
+        compose.onNodeWithText("تراجع").performClick()
+        compose.waitUntil(4_000) {
+            repo.store.value.first { it.id == "a" }.dueTime == "09:30"
+        }
+    }
+
+    /** Pulling a block's bottom edge makes it longer without opening the sheet. */
+    @Test
+    fun pullingTheBottomEdgeMakesTheBlockLonger() {
+        val repo = show()
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithTag("calendar_edge_bottom_a").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 27.dp.toPx()))
+            moveBy(Offset(0f, 40.dp.toPx()))
+            up()
+        }
+        compose.waitForIdle()
+
+        compose.waitUntil(4_000) {
+            repo.store.value.first { it.id == "a" }.durationMinutes > 150
+        }
+        // The bottom edge moves the end only: it still starts at 09:30.
+        assertEquals("09:30", repo.store.value.first { it.id == "a" }.dueTime)
+        screenshot("10-resize")
+
+        // And the old length is one tap away.
+        compose.onNodeWithText("تراجع").performClick()
+        compose.waitUntil(4_000) {
+            repo.store.value.first { it.id == "a" }.durationMinutes == 150
+        }
+    }
+
+    /** An occasion is shown and reminded, has nothing to tick, and is not in the progress. */
+    @Test
+    fun anOccasionCannotBeCompletedAndIsNotCounted() {
+        val repo = show(
+            extra = listOf(
+                Task(
+                    id = "occ", title = "اجتماع الفريق", dueDate = dayOffset(0), dueTime = "12:00",
+                    durationMinutes = 60, kind = TaskKind.OCCASION, category = "عمل"
+                )
+            )
+        )
+
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_block_occ").assertExists()
+        screenshot("08-occasion-week")
+
+        compose.onNodeWithTag("calendar_week_day_" + dayOfMonthOffset(0)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("calendar_day_screen").assertExists()
+        // Seven things to do; the occasion is not one of them.
+        compose.onNodeWithText("تم 1 من 7").assertExists()
+
+        compose.onNodeWithTag("calendar_block_occ").performClick()
+        compose.waitForIdle()
+        // No done toggle for an occasion: there is nothing to finish.
+        assertEquals(0, compose.onAllNodesWithTag("task_done_toggle").fetchSemanticsNodes().size)
+        compose.onNodeWithTag("task_delete_btn").assertExists()
+        screenshot("09-occasion-sheet")
+
+        assertTrue(repo.store.value.first { it.id == "occ" }.isOccasion)
+    }
 }

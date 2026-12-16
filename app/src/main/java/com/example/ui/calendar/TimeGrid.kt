@@ -1,0 +1,1049 @@
+package com.example.ui.calendar
+
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.model.Task
+import com.example.ui.tasks.durationLabel
+import com.example.util.DateTimeUtils
+import java.util.Calendar
+import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+
+/**
+ * The one time scale the week grid and the day timeline both draw on.
+ *
+ * They used to be two different pictures of the same day: seven tall boxes with chips stacked in
+ * them for the week, and a 24-hour strip for the day. Now both are the same hour grid, so an hour
+ * is the same size wherever he looks and switching between them changes nothing but the width.
+ */
+object TimeGrid {
+
+    const val HOURS_IN_DAY = 24
+
+    /** One hour on screen. Tall enough for a half-hour block to still show a line of text. */
+    val HOUR_HEIGHT: Dp = 54.dp
+
+    /** The column of hour labels. Shared by the whole week, not repeated per day. */
+    val GUTTER_WIDTH: Dp = 44.dp
+
+    /** A block never gets shorter than this, or a 15-minute task would be a line. */
+    val MIN_BLOCK_HEIGHT: Dp = 16.dp
+
+    /** How far a tapped or dragged point snaps, so a time is always a readable one. */
+    const val SNAP_MINUTES = 15
+
+    val totalHeight: Dp get() = HOUR_HEIGHT * HOURS_IN_DAY
+
+    /** Where a task starting at [startMinutes] sits, measured from midnight. */
+    fun topFor(startMinutes: Int): Dp = HOUR_HEIGHT * (startMinutes / 60f)
+
+    /** How tall a task of [durationMinutes] is: the height of the block is the length of it. */
+    fun heightFor(durationMinutes: Int): Dp =
+        (HOUR_HEIGHT * (durationMinutes / 60f)).coerceAtLeast(MIN_BLOCK_HEIGHT)
+
+    /** Minutes past midnight right now, in the phone's own time zone. */
+    fun nowMinutes(): Int {
+        val cal = Calendar.getInstance()
+        return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    }
+
+    /**
+     * The hour the grid opens at. Midnight is never the interesting part of a day, so a grid that
+     * contains today opens just above the current time and any other week opens at the morning.
+     */
+    fun initialScrollHour(todayVisible: Boolean): Int {
+        if (!todayVisible) return 8
+        val now = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        return (now - 1).coerceIn(0, HOURS_IN_DAY - 4)
+    }
+
+    /** "09:30" from minutes past midnight. Latin digits, like the rest of the app. */
+    fun formatHourMinute(minutes: Int): String {
+        val h = (minutes / 60).coerceIn(0, HOURS_IN_DAY - 1)
+        val m = (minutes % 60).coerceIn(0, 59)
+        return String.format(Locale.US, "%02d:%02d", h, m)
+    }
+
+    /** The nearest quarter hour, so a dragged or tapped time is one he could have picked. */
+    fun snapMinutes(minutes: Int): Int {
+        val rounded = ((minutes + SNAP_MINUTES / 2) / SNAP_MINUTES) * SNAP_MINUTES
+        return rounded.coerceIn(0, HOURS_IN_DAY * 60 - SNAP_MINUTES)
+    }
+
+    /** The time a tap at [y] inside a grid [gridHeight] pixels tall means, snapped. */
+    fun minutesAt(y: Float, gridHeight: Float): Int {
+        if (gridHeight <= 0f) return 0
+        val raw = (y / gridHeight) * HOURS_IN_DAY * 60f
+        return snapMinutes(raw.toInt())
+    }
+}
+
+/** Where a lifted block would land: which day, which minute, and the task as it would read. */
+internal data class DragPreview(
+    val task: Task,
+    val dayIndex: Int,
+    val day: Long,
+    val minutes: Int
+)
+
+/** Which edge of a block is being pulled. */
+internal enum class ResizeEdge { TOP, BOTTOM }
+
+/** A block edge held and pulled: the entry, where it started, and how far the finger went. */
+internal data class ResizeState(
+    val task: Task,
+    val fromMinutes: Int,
+    val fromDuration: Int,
+    val edge: ResizeEdge,
+    val dy: Float = 0f
+)
+
+/** A block held by a long press, and how far the finger has taken it. */
+internal data class DragState(
+    val task: Task,
+    val fromMinutes: Int,
+    val fromDayIndex: Int,
+    val dy: Float = 0f,
+    val dx: Float = 0f
+)
+
+/**
+ * Carries a lifted block around the grid.
+ *
+ * Vertical movement changes the start time in quarter hours, horizontal movement changes the day
+ * in the week. The block is drawn where it would land, and the other blocks are laid out around
+ * it, so he sees the result before he lets go.
+ */
+internal class TimeGridDrag(
+    private val dayStarts: List<Long>,
+    private val density: Density,
+    private val hourHeight: Dp,
+    private val columnWidth: Dp,
+    private val rtl: Boolean
+) {
+
+    var state by mutableStateOf<DragState?>(null)
+        private set
+
+    /** The lifted block, where it would land right now. */
+    val preview: DragPreview? get() = state?.let { resolve(it) }
+
+    fun lift(task: Task, fromMinutes: Int, fromDayIndex: Int) {
+        state = DragState(task = task, fromMinutes = fromMinutes, fromDayIndex = fromDayIndex)
+    }
+
+    fun moveBy(deltaX: Float, deltaY: Float) {
+        val current = state ?: return
+        state = current.copy(dy = current.dy + deltaY, dx = current.dx + deltaX)
+    }
+
+    /** The grid scrolled under the finger, so the block follows the content it sits on. */
+    fun scrolledBy(pixels: Float) {
+        val current = state ?: return
+        state = current.copy(dy = current.dy + pixels)
+    }
+
+    fun resolve(dragged: DragState): DragPreview {
+        val hourPx = with(density) { hourHeight.toPx() }
+        val columnPx = with(density) { columnWidth.toPx() }
+        val minutes = TimeGrid.snapMinutes(
+            dragged.fromMinutes + (dragged.dy / hourPx * 60f).toInt()
+        )
+        val dayShift = if (columnPx > 0f) (dragged.dx / columnPx).toInt() else 0
+        // In Arabic the first column is the right one, so a finger moving right goes back a day.
+        val index = (dragged.fromDayIndex + if (rtl) -dayShift else dayShift)
+            .coerceIn(0, dayStarts.lastIndex)
+        val task = dragged.task.copy(
+            dueDate = dayStarts[index],
+            dueTime = TimeGrid.formatHourMinute(minutes)
+        )
+        return DragPreview(task = task, dayIndex = index, day = dayStarts[index], minutes = minutes)
+    }
+
+    /** Lets go. Returns where it landed, or null when it was dropped where it started. */
+    fun release(): DragPreview? {
+        val dragged = state ?: return null
+        state = null
+        val landed = resolve(dragged)
+        return landed.takeIf {
+            it.minutes != dragged.fromMinutes || it.dayIndex != dragged.fromDayIndex
+        }
+    }
+
+    fun cancel() {
+        state = null
+    }
+
+    // ── pulling an edge ────────────────────────────────────────────────────
+    var resize by mutableStateOf<ResizeState?>(null)
+        private set
+
+    /** The entry as it would read while its edge is being pulled. */
+    val resizePreview: DragPreview? get() = resize?.let { resolveResize(it) }
+
+    fun beginResize(task: Task, fromMinutes: Int, fromDuration: Int, edge: ResizeEdge) {
+        resize = ResizeState(
+            task = task,
+            fromMinutes = fromMinutes,
+            fromDuration = fromDuration,
+            edge = edge
+        )
+    }
+
+    fun resizeBy(deltaY: Float) {
+        val current = resize ?: return
+        resize = current.copy(dy = current.dy + deltaY)
+    }
+
+    fun cancelResize() {
+        resize = null
+    }
+
+    /** Lets go of an edge. Returns the entry as it now reads, or null when nothing changed. */
+    fun finishResize(): DragPreview? {
+        val held = resize ?: return null
+        resize = null
+        val landed = resolveResize(held)
+        val changed = landed.minutes != held.fromMinutes ||
+            landed.task.durationMinutes != held.fromDuration
+        return landed.takeIf { changed }
+    }
+
+    private fun resolveResize(held: ResizeState): DragPreview {
+        val hourPx = with(density) { hourHeight.toPx() }
+        val deltaMinutes = (held.dy / hourPx * 60f).toInt()
+        var start = held.fromMinutes
+        var duration = held.fromDuration
+        when (held.edge) {
+            // The bottom edge moves the end: the start stays where it is.
+            ResizeEdge.BOTTOM -> {
+                val end = held.fromMinutes + held.fromDuration + deltaMinutes
+                duration = (TimeGrid.snapMinutes(end) - held.fromMinutes)
+                    .coerceAtLeast(TimeGrid.SNAP_MINUTES)
+            }
+            // The top edge moves the start and keeps the end where it is.
+            ResizeEdge.TOP -> {
+                val end = held.fromMinutes + held.fromDuration
+                start = TimeGrid.snapMinutes(held.fromMinutes + deltaMinutes)
+                    .coerceIn(0, end - TimeGrid.SNAP_MINUTES)
+                duration = end - start
+            }
+        }
+        val task = held.task.copy(
+            durationMinutes = duration,
+            dueTime = TimeGrid.formatHourMinute(start)
+        )
+        return DragPreview(task = task, dayIndex = 0, day = held.task.dueDate, minutes = start)
+    }
+
+    /**
+     * Scrolls the grid while the lifted block is held against the top or bottom edge, so a day
+     * longer than the screen can still be dragged across.
+     */
+    suspend fun autoScroll(scroll: ScrollState) {
+        val edge = with(density) { 46.dp.toPx() }
+        val step = with(density) { 10.dp.toPx() }
+        while (true) {
+            val dragged = state ?: return
+            val landed = resolve(dragged)
+            val top = with(density) { TimeGrid.topFor(landed.minutes).toPx() }
+            val bottom = top + with(density) { TimeGrid.heightFor(dragged.task.durationMinutes).toPx() }
+            val viewTop = scroll.value.toFloat()
+            val viewBottom = viewTop + scroll.viewportSize
+            val moved = when {
+                top < viewTop + edge -> scroll.scrollBy(-step)
+                bottom > viewBottom - edge -> scroll.scrollBy(step)
+                else -> 0f
+            }
+            if (moved != 0f) scrolledBy(moved)
+            delay(16L)
+        }
+    }
+}
+
+/** The time a lifted block would land at, shown while it is still held. */
+@Composable
+internal fun DragTargetChip(text: String, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.primary,
+        shadowElevation = 4.dp,
+        modifier = modifier.testTag("calendar_drag_target")
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+        )
+    }
+}
+
+/** "11:30", or "الخميس 17 ديسمبر · 11:30" when the block would land on another day. */
+internal fun dragTargetText(preview: DragPreview, dayChanged: Boolean, isArabic: Boolean): String {
+    val time = TimeGrid.formatHourMinute(preview.minutes)
+    return if (dayChanged) CalendarMonth.dayTitle(preview.day, isArabic) + " · " + time else time
+}
+
+/** The hour labels down the side of a grid; it scrolls together with the grid it belongs to. */
+@Composable
+internal fun HourGutter(scroll: ScrollState, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .width(TimeGrid.GUTTER_WIDTH)
+            .verticalScroll(scroll)
+    ) {
+        repeat(TimeGrid.HOURS_IN_DAY) { hour ->
+            Box(
+                modifier = Modifier
+                    .height(TimeGrid.HOUR_HEIGHT)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Text(
+                    text = TimeGrid.formatHourMinute(hour * 60),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Everything behind the tasks: an hour line, a lighter half-hour line, a line between days, and
+ * the line for the current time. Drawn once across the whole width so the hours line up across
+ * every column instead of restarting in each one.
+ */
+@Composable
+internal fun TimeGridBackground(
+    dayColumns: Int,
+    nowMinutes: Int?,
+    todayColumn: Int?,
+    modifier: Modifier = Modifier
+) {
+    val hourColor = MaterialTheme.colorScheme.outlineVariant
+    val halfHourColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val dayColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.85f)
+    val nowColor = MaterialTheme.colorScheme.error
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
+    Box(
+        modifier = modifier.drawBehind {
+            val hourPx = TimeGrid.HOUR_HEIGHT.toPx()
+            val width = size.width
+
+            for (hour in 0..TimeGrid.HOURS_IN_DAY) {
+                val y = hour * hourPx
+                drawLine(
+                    color = hourColor,
+                    start = Offset(0f, y),
+                    end = Offset(width, y),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
+            for (hour in 0 until TimeGrid.HOURS_IN_DAY) {
+                val y = (hour + 0.5f) * hourPx
+                drawLine(
+                    color = halfHourColor,
+                    start = Offset(0f, y),
+                    end = Offset(width, y),
+                    strokeWidth = 0.7.dp.toPx()
+                )
+            }
+
+            if (dayColumns > 1) {
+                for (index in 0..dayColumns) {
+                    val x = width * index / dayColumns
+                    drawLine(
+                        color = dayColor,
+                        start = Offset(x, 0f),
+                        end = Offset(x, size.height),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                }
+            }
+
+            if (nowMinutes != null) {
+                val y = hourPx * (nowMinutes / 60f)
+                drawLine(
+                    color = nowColor,
+                    start = Offset(0f, y),
+                    end = Offset(width, y),
+                    strokeWidth = 1.4.dp.toPx()
+                )
+                // A dot at the start of today's own column, so the line is not the only clue.
+                if (todayColumn != null && dayColumns > 1) {
+                    val columnWidth = width / dayColumns
+                    val startEdge = if (rtl) {
+                        width - todayColumn * columnWidth - 3.dp.toPx()
+                    } else {
+                        todayColumn * columnWidth + 3.dp.toPx()
+                    }
+                    drawCircle(
+                        color = nowColor,
+                        radius = 3.dp.toPx(),
+                        center = Offset(startEdge, y)
+                    )
+                }
+            }
+        }
+    )
+}
+
+/**
+ * One entry on the grid, in its category colour, as tall as its duration.
+ *
+ * A task is a solid block: something to do. An occasion is an outlined block with a marker,
+ * because it is something that happens and there is nothing to tick off.
+ *
+ * A tap opens the entry. A long press picks the block up so it can be dragged to another time,
+ * and the block lifts under the finger so the two gestures never feel like one.
+ */
+@Composable
+internal fun TimeBlock(
+    slot: TimelineLayout.Slot,
+    narrow: Boolean,
+    dragging: Boolean,
+    onOpen: () -> Unit,
+    onLift: () -> Unit,
+    onDrag: (Float, Float) -> Unit,
+    onDrop: () -> Unit,
+    onCancel: () -> Unit,
+    onResizeStart: (ResizeEdge) -> Unit,
+    onResize: (Float) -> Unit,
+    onResizeEnd: () -> Unit,
+    onResizeCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val color = CategoryColors.colorFor(slot.task.category)
+    val done = slot.task.isCompleted
+    val occasion = slot.task.isOccasion
+    val small = narrow || slot.durationMinutes <= 30
+
+    // The block's height is the task's length, so the number of lines that fit is decided by the
+    // block itself rather than a fixed cap that would spill out of a short one.
+    val blockHeight = TimeGrid.heightFor(slot.durationMinutes).value
+    val lineHeight = if (small) 15f else 18f
+    val maxLines = (blockHeight / lineHeight).toInt().coerceIn(1, 4)
+
+    // The gesture coroutine outlives the composition that started it, so the callbacks are read
+    // through a holder that always has the newest one.
+    val openNow = rememberUpdatedState(onOpen)
+    val liftNow = rememberUpdatedState(onLift)
+    val dragNow = rememberUpdatedState(onDrag)
+    val dropNow = rememberUpdatedState(onDrop)
+    val cancelNow = rememberUpdatedState(onCancel)
+    val resizeStartNow = rememberUpdatedState(onResizeStart)
+    val resizeNow = rememberUpdatedState(onResize)
+    val resizeEndNow = rememberUpdatedState(onResizeEnd)
+    val resizeCancelNow = rememberUpdatedState(onResizeCancel)
+    val haptics = LocalHapticFeedback.current
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(
+                if (occasion) {
+                    Modifier
+                        .background(color.copy(alpha = 0.10f), RoundedCornerShape(if (narrow) 5.dp else 8.dp))
+                        .border(
+                            width = 1.5.dp,
+                            color = color.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(if (narrow) 5.dp else 8.dp)
+                        )
+                } else {
+                    Modifier.background(
+                        // A done task keeps its colour as a wash with coloured text: readable,
+                        // still obviously the same task, and not a grey ghost.
+                        color = if (done) color.copy(alpha = 0.16f) else color,
+                        shape = RoundedCornerShape(if (narrow) 5.dp else 8.dp)
+                    )
+                }
+            )
+            .alpha(if (dragging) 0.75f else 1f)
+            // A tap opens the entry. A long press picks it up; the two never overlap, because
+            // the tap detector gives up the moment the long press is claimed.
+            .pointerInput(slot.task.id) {
+                detectTapGestures(
+                    onTap = { openNow.value() },
+                    // The drag detector owns the long press; this only stops it reading as a tap.
+                    onLongPress = { }
+                )
+            }
+            .pointerInput(slot.task.id) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        liftNow.value()
+                    },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        dragNow.value(amount.x, amount.y)
+                    },
+                    onDragEnd = { dropNow.value() },
+                    onDragCancel = { cancelNow.value() }
+                )
+            }
+            .padding(horizontal = if (narrow) 2.dp else 6.dp, vertical = 1.dp)
+            .testTag("calendar_block_${slot.task.id}")
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            // An occasion carries a small marker, so a fixed thing is not mistaken for a task.
+            if (occasion) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = if (narrow) 4.dp else 5.dp, end = 3.dp)
+                        .size(if (narrow) 4.dp else 5.dp)
+                        .background(color, CircleShape)
+                )
+            }
+            Text(
+                text = slot.task.title,
+                style = if (small) {
+                    MaterialTheme.typography.labelSmall
+                } else {
+                    MaterialTheme.typography.labelMedium
+                },
+                fontSize = if (narrow) 9.sp else if (small) 11.sp else 12.sp,
+                color = if (done) color else if (occasion) color else Color.White,
+                fontWeight = FontWeight.SemiBold,
+                textDecoration = if (done) TextDecoration.LineThrough else null,
+                maxLines = maxLines,
+                overflow = TextOverflow.Ellipsis,
+                // Measured without the block's height limit, so a block shorter than a line of
+                // Arabic still shows the whole glyph instead of the top half of it.
+                modifier = Modifier
+                    .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                    .testTag("calendar_block_text_${slot.task.id}")
+            )
+        }
+
+        // A quiet grab area on each edge: pulling the bottom makes the block longer, pulling the
+        // top moves its start and keeps its end. Thin enough that the tap and the long press
+        // still belong to the block itself.
+        if (!dragging && blockHeight >= 34f) {
+            ResizeHandle(
+                alignment = Alignment.TopCenter,
+                edge = ResizeEdge.TOP,
+                tint = if (done || occasion) color else Color.White,
+                onStart = resizeStartNow.value,
+                onMove = resizeNow.value,
+                onEnd = resizeEndNow.value,
+                onCancel = resizeCancelNow.value,
+                modifier = Modifier.align(Alignment.TopCenter).testTag("calendar_edge_top_${slot.task.id}")
+            )
+            ResizeHandle(
+                alignment = Alignment.BottomCenter,
+                edge = ResizeEdge.BOTTOM,
+                tint = if (done || occasion) color else Color.White,
+                onStart = resizeStartNow.value,
+                onMove = resizeNow.value,
+                onEnd = resizeEndNow.value,
+                onCancel = resizeCancelNow.value,
+                modifier = Modifier.align(Alignment.BottomCenter).testTag("calendar_edge_bottom_${slot.task.id}")
+            )
+        }
+    }
+}
+
+/** One grab area: a thin strip on an edge with a small bar drawn in it. */
+@Composable
+private fun ResizeHandle(
+    alignment: Alignment,
+    edge: ResizeEdge,
+    tint: Color,
+    onStart: (ResizeEdge) -> Unit,
+    onMove: (Float) -> Unit,
+    onEnd: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val startNow = rememberUpdatedState(onStart)
+    val moveNow = rememberUpdatedState(onMove)
+    val endNow = rememberUpdatedState(onEnd)
+    val cancelNow = rememberUpdatedState(onCancel)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(7.dp)
+            .pointerInput(edge) {
+                detectDragGestures(
+                    onDragStart = { startNow.value(edge) },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        moveNow.value(amount.y)
+                    },
+                    onDragEnd = { endNow.value() },
+                    onDragCancel = { cancelNow.value() }
+                )
+            },
+        contentAlignment = if (alignment == Alignment.TopCenter) {
+            Alignment.TopCenter
+        } else {
+            Alignment.BottomCenter
+        }
+    ) {
+        Box(
+            modifier = Modifier
+                .width(16.dp)
+                .height(2.5.dp)
+                .background(tint.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+        )
+    }
+}
+
+/**
+ * The week as a real time grid, the way Google Calendar draws it: one shared hour gutter, the
+ * seven days on the same hour scale, hour and half-hour lines running across every column, each
+ * entry at its hour and as tall as its duration, and a line for the current time.
+ *
+ * Tapping an entry opens it, tapping a day's name opens that day's own screen, a long press picks
+ * the entry up to drag it to another hour or another day, and the grid opens near the current
+ * hour instead of at midnight.
+ */
+@Composable
+internal fun WeekTimeGrid(
+    anchor: Long,
+    tasksByDay: Map<Long, List<Task>>,
+    today: Long,
+    isArabic: Boolean,
+    onOpenDay: (Long) -> Unit,
+    onOpenTask: (Task) -> Unit,
+    onMoveTask: (Task, Long, String?) -> Unit,
+    onResizeTask: (Task, Long, String?, Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val days = remember(anchor) { CalendarMonth.week(anchor) }
+    val labels = CalendarMonth.weekdayLabels(isArabic)
+    val todayIndex = remember(days, today) {
+        days.indexOfFirst { CalendarMonth.isSameDay(it, today) }
+    }
+    val scroll = rememberGridScroll(todayVisible = todayIndex >= 0)
+    val now = rememberNowMinutes()
+
+    val dayStarts = remember(days) { days.map { DateTimeUtils.getStartOfDay(it) } }
+    val density = LocalDensity.current
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+
+    BoxWithConstraints(modifier = modifier) {
+        val columnWidth = (maxWidth - TimeGrid.GUTTER_WIDTH) / days.size
+        val drag = remember(dayStarts, columnWidth, rtl) {
+            TimeGridDrag(
+                dayStarts = dayStarts,
+                density = density,
+                hourHeight = TimeGrid.HOUR_HEIGHT,
+                columnWidth = columnWidth,
+                rtl = rtl
+            )
+        }
+        val resizing = drag.resizePreview
+        val preview = drag.preview ?: resizing
+
+        // The lifted entry is laid out where it would land, so the others move out of its way.
+        val perDay = remember(tasksByDay, dayStarts, preview?.task) {
+            dayStarts.map { start ->
+                val base = tasksByDay[start].orEmpty().filter { it.id != preview?.task?.id }
+                val arriving = preview?.task?.takeIf {
+                    DateTimeUtils.getStartOfDay(it.dueDate) == start
+                }
+                val all = if (arriving != null) base + arriving else base
+                all to TimelineLayout.place(all)
+            }
+        }
+        // An entry with no hour cannot sit on an hour scale, so it keeps a strip of its own
+        // rather than disappearing from the week entirely.
+        val untimed = remember(perDay) {
+            perDay.flatMap { it.first }
+                .filter { TimelineLayout.startMinutes(it) == null }
+                .sortedBy { it.isCompleted }
+        }
+
+        LaunchedEffect(drag.state != null) {
+            if (drag.state != null) drag.autoScroll(scroll)
+        }
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("calendar_week_header")
+            ) {
+                Spacer(Modifier.width(TimeGrid.GUTTER_WIDTH))
+                days.forEachIndexed { index, day ->
+                    WeekDayHeader(
+                        label = labels[index],
+                        dayOfMonth = CalendarMonth.dayOfMonth(day),
+                        isToday = index == todayIndex,
+                        onClick = { onOpenDay(dayStarts[index]) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("calendar_week_day_" + CalendarMonth.dayOfMonth(day))
+                    )
+                }
+            }
+
+            if (untimed.isNotEmpty()) {
+                UnscheduledStrip(tasks = untimed, isArabic = isArabic, onOpen = onOpenTask)
+            }
+
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                HourGutter(scroll = scroll)
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(scroll)
+                        .testTag("calendar_week_grid")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(TimeGrid.totalHeight)
+                    ) {
+                        TimeGridBackground(
+                            dayColumns = days.size,
+                            nowMinutes = if (todayIndex >= 0) now else null,
+                            todayColumn = todayIndex.takeIf { it >= 0 },
+                            modifier = Modifier.matchParentSize()
+                        )
+
+                        Row(modifier = Modifier.matchParentSize()) {
+                            perDay.forEachIndexed { index, pair ->
+                                WeekDayColumn(
+                                    slots = pair.second,
+                                    dayIndex = index,
+                                    drag = drag,
+                                    onOpenDay = { onOpenDay(dayStarts[index]) },
+                                    onOpenTask = onOpenTask,
+                                    onMoveTask = onMoveTask,
+                                    onResizeTask = onResizeTask,
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Where it would land, and how long it would be, while it is still in the air.
+        preview?.let { landed ->
+            DragTargetChip(
+                text = if (resizing != null) {
+                    TimeGrid.formatHourMinute(landed.minutes) + " · " +
+                        durationLabel(landed.task.durationMinutes, isArabic)
+                } else {
+                    dragTargetText(
+                        preview = landed,
+                        dayChanged = landed.dayIndex != drag.state?.fromDayIndex,
+                        isArabic = isArabic
+                    )
+                },
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 1.dp)
+            )
+        }
+    }
+}
+
+/** A day's name and number above its column; tapping it opens that day on its own screen. */
+@Composable
+private fun WeekDayHeader(
+    label: String,
+    dayOfMonth: Int,
+    isToday: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .background(
+                    color = if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent,
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = dayOfMonth.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                color = if (isToday) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+            )
+        }
+    }
+}
+
+/**
+ * One day of the week grid: its entries placed by the hour, sharing the width when two of them
+ * overlap. A tap on the empty space opens the day, as the tall columns did before.
+ */
+@Composable
+private fun WeekDayColumn(
+    slots: List<TimelineLayout.Slot>,
+    dayIndex: Int,
+    drag: TimeGridDrag,
+    onOpenDay: () -> Unit,
+    onOpenTask: (Task) -> Unit,
+    onMoveTask: (Task, Long, String?) -> Unit,
+    onResizeTask: (Task, Long, String?, Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    BoxWithConstraints(modifier = modifier) {
+        val columnWidth = maxWidth
+        val lifted = drag.state
+
+        // Declared before the blocks so it sits behind them: a tap on an entry belongs to it.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .pointerInput(onOpenDay) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val up = waitForUpOrCancellation()
+                        if (up != null) {
+                            up.consume()
+                            onOpenDay()
+                        }
+                    }
+                }
+        )
+
+        slots.forEach { slot ->
+            val isDragging = lifted?.task?.id == slot.task.id
+            Box(
+                modifier = Modifier
+                    .offset(
+                        x = columnWidth * (slot.column / slot.columns.toFloat()),
+                        y = TimeGrid.topFor(slot.startMinutes)
+                    )
+                    .fillMaxWidth(1f / slot.columns)
+                    .height(TimeGrid.heightFor(slot.durationMinutes))
+                    .padding(horizontal = 1.dp, vertical = 1.dp)
+            ) {
+                TimeBlock(
+                    slot = slot,
+                    narrow = true,
+                    dragging = isDragging,
+                    onOpen = { onOpenTask(slot.task) },
+                    onLift = {
+                        drag.lift(
+                            task = slot.task,
+                            fromMinutes = slot.startMinutes,
+                            fromDayIndex = dayIndex
+                        )
+                    },
+                    onDrag = { dx, dy -> drag.moveBy(deltaX = dx, deltaY = dy) },
+                    onDrop = {
+                        // The entry as it was before it was lifted: the slot carries the preview.
+                        val original = drag.state?.task
+                        val landed = drag.release()
+                        if (original != null && landed != null) {
+                            onMoveTask(original, landed.day, landed.task.dueTime)
+                        }
+                    },
+                    onCancel = { drag.cancel() },
+                    onResizeStart = { edge ->
+                        drag.beginResize(
+                            task = slot.task,
+                            fromMinutes = slot.startMinutes,
+                            fromDuration = slot.durationMinutes,
+                            edge = edge
+                        )
+                    },
+                    onResize = { dy -> drag.resizeBy(dy) },
+                    onResizeEnd = {
+                        val original = drag.resize?.task
+                        val landed = drag.finishResize()
+                        if (original != null && landed != null) {
+                            onResizeTask(
+                                original,
+                                landed.day,
+                                landed.task.dueTime,
+                                landed.task.durationMinutes
+                            )
+                        }
+                    },
+                    onResizeCancel = { drag.cancelResize() }
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Entries with no hour yet: a horizontal strip of coloured chips. They cannot sit on an hour
+ * scale, and leaving them out of the week would hide them, so they keep a line of their own.
+ */
+@Composable
+internal fun UnscheduledStrip(
+    tasks: List<Task>,
+    isArabic: Boolean,
+    onOpen: (Task) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Text(
+            text = if (isArabic) "بدون وقت" else "No time yet",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .padding(start = 12.dp, end = 12.dp, bottom = 3.dp)
+                .testTag("calendar_unscheduled_label")
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.testTag("calendar_unscheduled_strip")
+        ) {
+            items(tasks, key = { it.id }) { task ->
+                val color = CategoryColors.colorFor(task.category)
+                val occasion = task.isOccasion
+                Row(
+                    modifier = Modifier
+                        .then(
+                            if (occasion) {
+                                Modifier
+                                    .background(color.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+                                    .border(1.5.dp, color.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                            } else {
+                                Modifier.background(
+                                    color = color.copy(alpha = if (task.isCompleted) 0.35f else 1f),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                            }
+                        )
+                        .clickable { onOpen(task) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("calendar_unscheduled_${task.id}"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = task.title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (occasion) color else Color.White,
+                        textDecoration = if (task.isCompleted) TextDecoration.LineThrough else null,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The scroll state both the gutter and the grid share, already scrolled to the hour that matters
+ * instead of to midnight. It waits for the grid to be measured before it scrolls, so the first
+ * frame is never stuck at the top.
+ */
+@Composable
+internal fun rememberGridScroll(todayVisible: Boolean): ScrollState {
+    val scroll = rememberScrollState()
+    val density = LocalDensity.current
+    val openAt = remember(todayVisible) { TimeGrid.initialScrollHour(todayVisible) }
+
+    LaunchedEffect(openAt) {
+        val target = with(density) { (TimeGrid.HOUR_HEIGHT * openAt).toPx().toInt() }
+        snapshotFlow { scroll.maxValue }.first { it > 0 }
+        scroll.scrollTo(target.coerceIn(0, scroll.maxValue))
+    }
+    return scroll
+}
+
+/** Minutes past midnight, kept up to date while the screen stays open. */
+@Composable
+internal fun rememberNowMinutes(): Int {
+    var now by remember { mutableIntStateOf(TimeGrid.nowMinutes()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            now = TimeGrid.nowMinutes()
+        }
+    }
+    return now
+}

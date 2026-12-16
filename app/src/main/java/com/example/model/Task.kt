@@ -9,6 +9,23 @@ enum class TaskPriority(val titleAr: String, val titleEn: String) {
     HIGH("عالية", "High")
 }
 
+/**
+ * What a calendar entry is.
+ *
+ * A task is something he has to do: it can be completed and it counts in the day's progress. An
+ * occasion is something that happens: it is shown at its time, it reminds him, and there is
+ * nothing to tick off.
+ */
+enum class TaskKind(val titleAr: String, val titleEn: String) {
+    TASK("مهمة", "Task"),
+    OCCASION("مناسبة", "Occasion");
+
+    companion object {
+        fun fromName(name: String?): TaskKind =
+            values().firstOrNull { it.name == name } ?: TASK
+    }
+}
+
 enum class RecurrenceType(val titleAr: String, val titleEn: String) {
     NONE("بدون تكرار", "No repeat"),
     DAILY("يومياً", "Daily"),
@@ -34,6 +51,8 @@ data class Task(
     val dueTime: String? = null, // Optional time string e.g. "09:30 AM" or "09:30 ص"
     /** How long the task occupies the day, in minutes. The calendar timeline uses it. */
     val durationMinutes: Int = 30,
+    /** A task to finish, or an occasion to show and remind. Existing rows are tasks. */
+    val kind: TaskKind = TaskKind.TASK,
     val isCompleted: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null,
@@ -46,4 +65,7 @@ data class Task(
     val seriesId: String? = null
 ) {
     val isRecurring: Boolean get() = recurrenceType != RecurrenceType.NONE
+
+    /** An occasion is shown and reminded, never completed, so it never counts as done. */
+    val isOccasion: Boolean get() = kind == TaskKind.OCCASION
 }

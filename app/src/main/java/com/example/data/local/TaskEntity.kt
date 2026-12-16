@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.model.RecurrenceType
 import com.example.model.Task
+import com.example.model.TaskKind
 import com.example.model.TaskPriority
 
 enum class SyncStatus {
@@ -22,6 +23,8 @@ data class TaskEntity(
     val dueTime: String? = null,
     /** How long the task occupies the day, in minutes. Used by the calendar timeline. */
     val durationMinutes: Int = 30,
+    /** TASK or OCCASION. Rows written before this column existed read back as TASK. */
+    val kind: String = "TASK",
     val isCompleted: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
     val completedAt: Long? = null,
@@ -46,6 +49,7 @@ fun TaskEntity.toDomain(): Task = Task(
     dueDate = dueDate,
     dueTime = dueTime,
     durationMinutes = durationMinutes,
+    kind = TaskKind.fromName(kind),
     isCompleted = isCompleted,
     createdAt = createdAt,
     completedAt = completedAt,
@@ -70,6 +74,7 @@ fun Task.toEntity(
     dueDate = dueDate,
     dueTime = dueTime,
     durationMinutes = durationMinutes,
+    kind = kind.name,
     isCompleted = isCompleted,
     createdAt = createdAt,
     completedAt = completedAt,
