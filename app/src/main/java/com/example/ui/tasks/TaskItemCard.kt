@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.model.RecurrenceType
 import com.example.model.Task
+import com.example.ui.calendar.CategoryColors
 import com.example.model.TaskPriority
 import com.example.ui.components.BadgeChip
 import com.example.ui.theme.AppTheme
@@ -106,21 +107,26 @@ fun TaskItemCard(
 
     val isOverdue = !task.isCompleted && DateTimeUtils.isPast(task.dueDate)
 
+    // The whole card carries the task's color, not a stripe on its edge. A wash of the
+    // category color keeps the text readable in both themes; a saturated fill would turn a
+    // list of ten tasks into a color chart.
+    val categoryColor = CategoryColors.colorFor(task.category)
+
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(
             containerColor = when {
                 isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                task.isCompleted -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                task.isCompleted -> categoryColor.copy(alpha = 0.07f)
                 isOverdue -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.15f)
-                else -> MaterialTheme.colorScheme.surface
+                else -> categoryColor.copy(alpha = 0.22f)
             }
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = if (isSelected) {
             BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
         } else {
-            BorderStroke(1.dp, AppTheme.accents.cardBorder)
+            BorderStroke(1.dp, categoryColor.copy(alpha = if (task.isCompleted) 0.2f else 0.45f))
         },
         modifier = modifier
             .fillMaxWidth()
