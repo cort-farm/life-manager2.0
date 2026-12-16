@@ -86,6 +86,18 @@ class CalendarScreenTest {
                     priority = TaskPriority.LOW, category = "مالية"
                 ),
                 Task(
+                    id = "q15", title = "مكالمة قصيرة", dueDate = today, dueTime = "14:15",
+                    durationMinutes = 15, category = "شخصي"
+                ),
+                Task(
+                    id = "q30", title = "مراجعة سريعة", dueDate = today, dueTime = "14:45",
+                    durationMinutes = 30, category = "عمل"
+                ),
+                Task(
+                    id = "q60", title = "جلسة قراءة كاملة", dueDate = today, dueTime = "16:00",
+                    durationMinutes = 60, category = "تطوير"
+                ),
+                Task(
                     id = "c", title = "تمرين مشي ٣٠ دقيقة", dueDate = today, dueTime = "07:30",
                     priority = TaskPriority.LOW, category = "صحة", isCompleted = true,
                     completedAt = System.currentTimeMillis()

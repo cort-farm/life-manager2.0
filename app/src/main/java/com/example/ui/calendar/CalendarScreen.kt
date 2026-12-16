@@ -55,6 +55,7 @@ import com.example.model.Task
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -691,6 +692,10 @@ private fun TimelineBlock(
     onToggle: () -> Unit
 ) {
     val color = CategoryColors.colorFor(slot.task.category)
+    // A 15 or 30 minute block is shorter than a line of Arabic text, so the label is measured
+    // without the block's height limit and allowed to spill rather than being cut in half.
+    val isShort = slot.durationMinutes <= 30
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -701,17 +706,25 @@ private fun TimelineBlock(
                 shape = RoundedCornerShape(8.dp)
             )
             .clickable(onClick = onToggle)
-            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .padding(horizontal = 6.dp, vertical = 1.dp)
             .testTag("calendar_block_${slot.task.id}")
     ) {
         Text(
             text = slot.task.title,
-            style = MaterialTheme.typography.labelMedium,
+            style = if (isShort) {
+                MaterialTheme.typography.labelSmall
+            } else {
+                MaterialTheme.typography.labelMedium
+            },
             color = if (slot.task.isCompleted) color else Color.White,
             fontWeight = FontWeight.SemiBold,
             textDecoration = if (slot.task.isCompleted) TextDecoration.LineThrough else null,
-            maxLines = 3,
-            overflow = TextOverflow.Ellipsis
+            maxLines = if (isShort) 1 else 3,
+            softWrap = !isShort,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                .testTag("calendar_block_text_${slot.task.id}")
         )
     }
 }
