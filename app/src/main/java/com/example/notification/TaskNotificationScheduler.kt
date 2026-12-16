@@ -69,8 +69,8 @@ object TaskNotificationScheduler {
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = Intent(context, TaskReminderReceiver::class.java).apply {
-            putExtra("task_id", task.id)
-            putExtra("task_title", task.title)
+            putExtra(TaskReminderNotifier.EXTRA_TASK_ID, task.id)
+            putExtra(TaskReminderNotifier.EXTRA_TASK_TITLE, task.title)
         }
         val pendingIntent = PendingIntent.getBroadcast(
             context,
@@ -84,6 +84,47 @@ object TaskNotificationScheduler {
             alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
         }
     }
+
+    /** One reminder, pushed to [at]. The entry's own time is never touched. */
+    fun scheduleSnooze(context: Context, taskId: String, at: Long) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(context, TaskReminderReceiver::class.java).apply {
+            putExtra(TaskReminderNotifier.EXTRA_TASK_ID, taskId)
+            putExtra(TaskReminderNotifier.EXTRA_SNOOZE_AT, at)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            snoozeRequestCode(taskId, at),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        try {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pendingIntent)
+        } catch (_: SecurityException) {
+            alarmManager.set(AlarmManager.RTC_WAKEUP, at, pendingIntent)
+        }
+    }
+
+    /** Every snooze queued for a task, so completing it leaves nothing behind. */
+    fun cancelSnoozes(context: Context, taskId: String) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        for (at in TaskSnoozeStore.pending(context, taskId)) {
+            val intent = Intent(context, TaskReminderReceiver::class.java)
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                snoozeRequestCode(taskId, at),
+                intent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+            )
+            if (pendingIntent != null) {
+                alarmManager.cancel(pendingIntent)
+                pendingIntent.cancel()
+            }
+        }
+    }
+
+    /** One request code per queued snooze, so two of them can be waiting at once. */
+    fun snoozeRequestCode(taskId: String, at: Long): Int = (taskId + "@" + at).hashCode()
 
     fun cancelTask(context: Context, taskId: String) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return

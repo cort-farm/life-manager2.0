@@ -47,6 +47,11 @@
             android:name=".notification.TaskReminderReceiver"
             android:exported="false" />
 
+        <!-- The two actions on a reminder: done, and snooze. -->
+        <receiver
+            android:name=".notification.TaskActionReceiver"
+            android:exported="false" />
+
         <!-- Keeps a running focus session alive while the app is in the background. -->
         <service
             android:name=".service.TimerForegroundService"

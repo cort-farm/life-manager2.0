@@ -1,45 +1,51 @@
 package com.example.notification
 
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.app.NotificationCompat
-import com.example.MainActivity
-import com.example.R
+import com.example.data.local.LifeManagerDatabase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
-/** Shows the reminder for a task whose due time has arrived. */
+/**
+ * Shows the reminder for a task whose due time, or whose snooze, has arrived.
+ *
+ * The database is the judge, not the alarm: an entry that was completed or deleted in the
+ * meantime is never brought back by a reminder that was queued before that happened.
+ */
 class TaskReminderReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val taskId = intent.getStringExtra("task_id") ?: return
-        val title = intent.getStringExtra("task_title")?.takeIf { it.isNotBlank() }
+        val taskId = intent.getStringExtra(TaskReminderNotifier.EXTRA_TASK_ID) ?: return
+        val fallbackTitle = intent.getStringExtra(TaskReminderNotifier.EXTRA_TASK_TITLE)
+            ?.takeIf { it.isNotBlank() }
             ?: "مهمة مستحقة"
+        val snoozedAt = intent.getLongExtra(TaskReminderNotifier.EXTRA_SNOOZE_AT, -1L)
+            .takeIf { it > 0L }
+        val appContext = context.applicationContext
+        val pending = goAsync()
 
-        TaskNotificationScheduler.createNotificationChannel(context)
-
-        val activityIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val task = LifeManagerDatabase.getDatabase(appContext).taskDao().getTaskById(taskId)
+                if (snoozedAt != null) {
+                    // This snooze is spent whether or not the reminder still has something to say.
+                    TaskSnoozeStore.remove(appContext, taskId, snoozedAt)
+                }
+                if (task == null || task.isCompleted) {
+                    TaskReminderNotifier.cancel(appContext, taskId)
+                    return@launch
+                }
+                TaskReminderNotifier.post(
+                    context = appContext,
+                    taskId = taskId,
+                    title = task.title.ifBlank { fallbackTitle },
+                    isArabic = com.example.settings.AppSettings(appContext).isArabic
+                )
+            } finally {
+                pending.finish()
+            }
         }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            taskId.hashCode(),
-            activityIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(context, TaskNotificationScheduler.CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_logo)
-            .setContentTitle(title)
-            .setContentText("حان وقت هذه المهمة الآن")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("حان وقت هذه المهمة الآن"))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .build()
-
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(taskId.hashCode(), notification)
     }
 }
