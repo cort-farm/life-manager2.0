@@ -808,47 +808,58 @@ class CalendarScreenTest {
         assertTrue("the entry is back", repo.store.value.any { it.id == "b" })
     }
 
-    /** A long press picks a block up and two hours of drag moves it two hours later. */
+    /**
+     * A long press picks a block up and two hours of drag moves it two hours later.
+     *
+     * The block is one from the middle of the day rather than the first one: a block against the
+     * top edge makes the grid scroll itself to keep it in view, which is right in the app and
+     * makes the landing hour depend on how many frames the test clock happened to give it.
+     */
     @Test
     fun aLongPressDragMovesTheBlockToAnotherHour() {
         val repo = show()
         compose.onNodeWithTag("calendar_mode_week").performClick()
         compose.waitForIdle()
 
-        val block = compose.onNodeWithTag("calendar_block_a")
-        // The gesture is driven a step at a time so the grid gets to react between them: press,
-        // wait out the long-press timeout, then drag two hours down the 54dp hour scale.
-        block.performTouchInput { down(center) }
-        compose.mainClock.advanceTimeBy(800)
-        compose.waitForIdle()
-        val lifted = compose.onAllNodesWithTag("calendar_drag_target").fetchSemanticsNodes().isNotEmpty()
-        assertTrue("the block was never lifted", lifted)
-        screenshot("11-drag-target")
+        val block = compose.onNodeWithTag("calendar_block_q60")
+        // The whole gesture is injected in one go, with the event clock stepped past the
+        // long-press timeout before the drag: two separate injections left the pointer up
+        // unheard, so the block stayed lifted and the drop never happened.
         block.performTouchInput {
-            moveBy(Offset(0f, 54.dp.toPx()))
-            moveBy(Offset(0f, 54.dp.toPx()))
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 120)
+            // One move of two hours rather than two of one: injected as two, the second position
+            // is the one the app sees and the block only moves an hour.
+            moveBy(Offset(0f, 108.dp.toPx()))
+            advanceEventTime(16)
             up()
         }
-        compose.waitForIdle()
-
-        val readAsTap = compose.onAllNodesWithTag("task_title_input").fetchSemanticsNodes().isNotEmpty()
-        assertTrue("the press was read as a tap, not a long press", !readAsTap)
-        val undoShown = compose.onAllNodesWithText("تراجع").fetchSemanticsNodes().isNotEmpty()
-        assertTrue("the drop never reached the view model", undoShown)
 
         compose.waitUntil(4_000) {
-            repo.store.value.first { it.id == "a" }.dueTime != "09:30"
+            repo.store.value.first { it.id == "q60" }.dueTime != "16:00"
         }
-        val moved = repo.store.value.first { it.id == "a" }
-        assertEquals("the block landed at", "11:30", moved.dueTime)
+        val moved = repo.store.value.first { it.id == "q60" }
+        assertEquals("the block landed at", "18:00", moved.dueTime)
         // The length it had is kept: a move is a move, not an edit.
-        assertEquals(150, repo.store.value.first { it.id == "a" }.durationMinutes)
+        assertEquals(60, moved.durationMinutes)
+        // The press was a long press, so the sheet never opened.
+        assertEquals(
+            "the press was read as a tap, not a long press",
+            0,
+            compose.onAllNodesWithTag("task_title_input").fetchSemanticsNodes().size
+        )
+        // And it was let go: nothing is left hanging in the air.
+        assertEquals(
+            "the block was never dropped",
+            0,
+            compose.onAllNodesWithTag("calendar_drag_target").fetchSemanticsNodes().size
+        )
         screenshot("04-drag-moved")
 
         // The drop offers the way back, like a delete does.
         compose.onNodeWithText("تراجع").performClick()
         compose.waitUntil(4_000) {
-            repo.store.value.first { it.id == "a" }.dueTime == "09:30"
+            repo.store.value.first { it.id == "q60" }.dueTime == "16:00"
         }
     }
 

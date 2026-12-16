@@ -1158,7 +1158,18 @@ internal fun WeekTimeGrid(
         // A chip lifted out of the strip, carried over the grid: it follows the finger, and the
         // hour it would take is named under it.
         chipLift?.let { held ->
-            Box(
+            val landing = chipDropTarget(
+                finger = held.finger,
+                contentTopLeft = dayTopLeft,
+                contentWidthPx = dayWidthPx,
+                contentHeightPx = dayHeightPx,
+                columns = days.size,
+                rtl = rtl,
+                fromDayIndex = held.fromDayIndex
+            )
+            // The chip and the hour it would take travel together: the time he reads is the time
+            // under the chip he is holding, not a label somewhere else on the screen.
+            Column(
                 modifier = Modifier
                     // Its corner is the finger, so where it is drawn is exactly where he is.
                     .offset {
@@ -1170,25 +1181,16 @@ internal fun WeekTimeGrid(
                     .testTag("calendar_chip_lifted")
             ) {
                 LiftedChip(title = held.task.title)
+                Spacer(Modifier.height(4.dp))
+                DragTargetChip(
+                    text = TimeGrid.formatHourMinute(landing.minutes) +
+                        if (landing.dayIndex != held.fromDayIndex) {
+                            " · " + CalendarMonth.dayTitle(dayStarts[landing.dayIndex], isArabic)
+                        } else {
+                            ""
+                        }
+                )
             }
-            val landing = chipDropTarget(
-                finger = held.finger,
-                contentTopLeft = dayTopLeft,
-                contentWidthPx = dayWidthPx,
-                contentHeightPx = dayHeightPx,
-                columns = days.size,
-                rtl = rtl,
-                fromDayIndex = held.fromDayIndex
-            )
-            DragTargetChip(
-                text = TimeGrid.formatHourMinute(landing.minutes) +
-                    if (landing.dayIndex != held.fromDayIndex) {
-                        " · " + CalendarMonth.dayTitle(dayStarts[landing.dayIndex], isArabic)
-                    } else {
-                        ""
-                    },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
-            )
         }
 
         // Where it would land, and how long it would be, while it is still in the air.
