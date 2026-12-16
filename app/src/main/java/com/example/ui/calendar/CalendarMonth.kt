@@ -68,6 +68,37 @@ object CalendarMonth {
         }
     }
 
+    fun addDays(day: Long, delta: Int): Long =
+        (Calendar.getInstance().apply {
+            timeInMillis = day
+            add(Calendar.DAY_OF_MONTH, delta)
+        }).timeInMillis
+
+    /** The seven days of the week [anchor] falls in, Saturday first. */
+    fun week(anchor: Long): List<Long> {
+        val cal = Calendar.getInstance().apply { timeInMillis = DateTimeUtils.getStartOfDay(anchor) }
+        val offset = (cal.get(Calendar.DAY_OF_WEEK) - Calendar.SATURDAY + 7) % 7
+        cal.add(Calendar.DAY_OF_MONTH, -offset)
+        return (0 until 7).map { index ->
+            (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_MONTH, index) }.timeInMillis
+        }
+    }
+
+    /** "16 – 22 ديسمبر" / "16 – 22 December", with the month repeated when the week straddles two. */
+    fun weekTitle(anchor: Long, isArabic: Boolean): String {
+        val days = week(anchor)
+        val first = Calendar.getInstance().apply { timeInMillis = days.first() }
+        val last = Calendar.getInstance().apply { timeInMillis = days.last() }
+        val months = if (isArabic) ARABIC_MONTHS else ENGLISH_MONTHS
+        val firstMonth = months[first.get(Calendar.MONTH)]
+        val lastMonth = months[last.get(Calendar.MONTH)]
+        return if (first.get(Calendar.MONTH) == last.get(Calendar.MONTH)) {
+            "${first.get(Calendar.DAY_OF_MONTH)} - ${last.get(Calendar.DAY_OF_MONTH)} $lastMonth"
+        } else {
+            "${first.get(Calendar.DAY_OF_MONTH)} $firstMonth - ${last.get(Calendar.DAY_OF_MONTH)} $lastMonth"
+        }
+    }
+
     /** The same day-of-month [delta] months away, kept on the 1st so short months cannot skip. */
     fun addMonths(anchor: Long, delta: Int): Long {
         val cal = Calendar.getInstance().apply {

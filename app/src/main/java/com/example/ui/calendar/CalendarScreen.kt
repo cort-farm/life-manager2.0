@@ -84,7 +84,9 @@ fun CalendarScreen(
     val today = remember { DateTimeUtils.getTodayStartOfDay() }
 
     var anchor by rememberSaveable { mutableLongStateOf(today) }
-    // The day whose own screen is open, or null while the month is showing.
+    // Month or week, in the same tab. He asked for both, switchable.
+    var showWeek by rememberSaveable { mutableStateOf(false) }
+    // The day whose own screen is open, or null while the calendar is showing.
     var openDay by rememberSaveable { mutableStateOf<Long?>(null) }
 
     val tasksByDay = remember(uiState.allTasks) {
@@ -127,7 +129,13 @@ fun CalendarScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
-                onClick = { anchor = CalendarMonth.addMonths(anchor, -1) },
+                onClick = {
+                    anchor = if (showWeek) {
+                        CalendarMonth.addDays(anchor, -7)
+                    } else {
+                        CalendarMonth.addMonths(anchor, -1)
+                    }
+                },
                 modifier = Modifier.testTag("calendar_prev_month")
             ) {
                 // The row is RTL, so the first button sits on the right; in RTL a "previous"
@@ -138,14 +146,24 @@ fun CalendarScreen(
                 )
             }
             Text(
-                text = CalendarMonth.monthTitle(anchor, isArabic),
+                text = if (showWeek) {
+                    CalendarMonth.weekTitle(anchor, isArabic)
+                } else {
+                    CalendarMonth.monthTitle(anchor, isArabic)
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f).testTag("calendar_month_title")
             )
             IconButton(
-                onClick = { anchor = CalendarMonth.addMonths(anchor, 1) },
+                onClick = {
+                    anchor = if (showWeek) {
+                        CalendarMonth.addDays(anchor, 7)
+                    } else {
+                        CalendarMonth.addMonths(anchor, 1)
+                    }
+                },
                 modifier = Modifier.testTag("calendar_next_month")
             ) {
                 Icon(
@@ -161,6 +179,40 @@ fun CalendarScreen(
             }
         }
 
+        // ── month / week switch ─────────────────────────────────────────────
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            listOf(false to (if (isArabic) "شهر" else "Month"), true to (if (isArabic) "أسبوع" else "Week"))
+                .forEach { (week, label) ->
+                    val selected = week == showWeek
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier
+                            .padding(horizontal = 3.dp)
+                            .background(
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable { showWeek = week }
+                            .padding(horizontal = 14.dp, vertical = 5.dp)
+                            .testTag(if (week) "calendar_mode_week" else "calendar_mode_month")
+                    )
+                }
+        }
+
         // ── weekday header ──────────────────────────────────────────────────
         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
             CalendarMonth.weekdayLabels(isArabic).forEach { label ->
@@ -172,6 +224,19 @@ fun CalendarScreen(
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+
+        if (showWeek) {
+            WeekColumns(
+                anchor = anchor,
+                tasksByDay = tasksByDay,
+                today = today,
+                isArabic = isArabic,
+                onOpenDay = { openDay = it },
+                modifier = Modifier.weight(1f).fillMaxWidth()
+            )
+            Spacer(Modifier.height(4.dp))
+            return@Column
         }
 
         // ── the month: six rows of boxes, filling the screen ────────────────
@@ -197,6 +262,92 @@ fun CalendarScreen(
         }
 
         Spacer(Modifier.height(4.dp))
+    }
+}
+
+/**
+ * The week: seven columns, Saturday first, each showing its day's tasks as colored bars in time
+ * order. Tapping a column opens that day's own screen, same as tapping a box in the month.
+ */
+@Composable
+private fun WeekColumns(
+    anchor: Long,
+    tasksByDay: Map<Long, List<Task>>,
+    today: Long,
+    isArabic: Boolean,
+    onOpenDay: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val days = remember(anchor) { CalendarMonth.week(anchor) }
+    val labels = CalendarMonth.weekdayLabels(isArabic)
+
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        days.forEachIndexed { index, day ->
+            val start = DateTimeUtils.getStartOfDay(day)
+            val dayTasks = (tasksByDay[start] ?: emptyList()).sortedWith(
+                compareBy<Task>({ it.isCompleted }, { it.dueTime.orEmpty() }, { it.title })
+            )
+            val isToday = CalendarMonth.isSameDay(day, today)
+            val shown = dayTasks.take(6)
+            val extra = dayTasks.size - shown.size
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .border(
+                        if (isToday) 1.5.dp else 1.dp,
+                        if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                        RoundedCornerShape(10.dp)
+                    )
+                    .clickable { onOpenDay(start) }
+                    .padding(3.dp)
+                    .testTag("calendar_week_day_" + CalendarMonth.dayOfMonth(day)),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = labels[index],
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = CalendarMonth.dayOfMonth(day).toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(3.dp))
+                shown.forEach { task ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 1.dp)
+                            .height(6.dp)
+                            .background(
+                                color = if (task.isCompleted) {
+                                    CategoryColors.colorFor(task.category).copy(alpha = 0.3f)
+                                } else {
+                                    CategoryColors.colorFor(task.category)
+                                },
+                                shape = RoundedCornerShape(3.dp)
+                            )
+                    )
+                }
+                if (extra > 0) {
+                    Text(
+                        text = "+$extra",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 
