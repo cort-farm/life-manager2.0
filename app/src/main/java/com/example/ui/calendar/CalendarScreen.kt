@@ -102,6 +102,12 @@ fun CalendarScreen(
     showCompletedOverride: Boolean? = null,
     /** The day to open on, when the home-screen widget was tapped. */
     initialDay: Long? = null,
+    /**
+     * True on a fresh launch of the app: the calendar is what he opens the app for, so it starts
+     * on the month, the way a calendar answers "what does my month look like". A rotation or a
+     * return to the screen keeps whatever he was looking at.
+     */
+    startOnMonth: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -118,7 +124,9 @@ fun CalendarScreen(
     }
     // Day, week or month in the same tab, and the day the calendar is on. It opens on today,
     // on the day itself, because that is the question a calendar answers when it is opened.
-    var mode by rememberSaveable { mutableStateOf(CalendarMode.DAY) }
+    var mode by rememberSaveable {
+        mutableStateOf(if (startOnMonth) CalendarMode.MONTH else CalendarMode.DAY)
+    }
     var selectedDay by rememberSaveable {
         mutableLongStateOf(initialDay?.let { DateTimeUtils.getStartOfDay(it) } ?: today)
     }
@@ -423,7 +431,12 @@ fun CalendarScreen(
                         }
                     }
                     val days = remember(anchor) { CalendarMonth.grid(anchor) }
-                    Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("calendar_month_grid")
+                    ) {
                         days.chunked(7).forEach { week ->
                             Row(
                                 modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 2.dp),
@@ -1134,12 +1147,9 @@ private fun DayTimeline(
         val resizing = drag.resizePreview
         val preview = drag.preview ?: resizing
 
-        // The lifted entry is laid out where it would land, so the others move out of its way.
-        val slots = remember(tasks, preview?.task) {
-            val withPreview = tasks.filter { it.id != preview?.task?.id } +
-                listOfNotNull(preview?.task)
-            TimelineLayout.place(withPreview)
-        }
+        // The list is placed from the entries themselves and never from the drag: the carried
+        // block is a layer of its own, so nothing here is rewritten while he moves.
+        val slots = remember(tasks) { TimelineLayout.place(tasks) }
 
         // The block being drawn on empty space, if any.
         var draft by remember { mutableStateOf<DraftBlock?>(null) }
@@ -1156,16 +1166,12 @@ private fun DayTimeline(
             )
         }
 
-        // Where it would land, and how long it would be, while it is still in the air.
-        preview?.let { landed ->
+        // A pulled edge has nothing to sit beside, so its length is named along the bottom.
+        // A carried block carries its own time under it.
+        resizing?.let { landed ->
             DragTargetChip(
-                text = if (resizing != null) {
-                    TimeGrid.formatHourMinute(landed.minutes) + " · " +
-                        durationLabel(landed.task.durationMinutes, isArabic)
-                } else {
-                    dragTargetText(preview = landed, dayChanged = false, isArabic = isArabic)
-                },
-                // Along the bottom, clear of the day's own header.
+                text = TimeGrid.formatHourMinute(landed.minutes) + " · " +
+                    durationLabel(landed.task.durationMinutes, isArabic),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
             )
         }
@@ -1246,6 +1252,27 @@ private fun DayTimeline(
                                 }
                             }
                     )
+
+                    // The block he is carrying: drawn over the grid at his finger, moving in
+                    // pixels while the entry below it stays where it was.
+                    drag.state?.let { held ->
+                        CarriedBlock(
+                            task = held.task,
+                            minutes = held.minutes,
+                            isArabic = isArabic,
+                            modifier = Modifier
+                                .offset {
+                                    androidx.compose.ui.unit.IntOffset(
+                                        0,
+                                        (
+                                            with(density) { TimeGrid.topFor(held.fromMinutes).toPx() } +
+                                                held.dy
+                                            ).toInt()
+                                    )
+                                }
+                                .testTag("calendar_carried_block")
+                        )
+                    }
 
                     slots.forEach { slot ->
                         Box(

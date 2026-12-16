@@ -26,6 +26,15 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** The day a tap on the widget asked for. */
         const val EXTRA_WIDGET_DAY = "widget_day"
+
+        /**
+         * True until the first activity of this process has been created. A rotation keeps the
+         * process, so it is false there and the screen keeps what he was looking at; a fresh
+         * launch, including one after the process was killed, starts true and opens the calendar
+         * on the month.
+         */
+        @Volatile
+        private var freshProcess = true
     }
 
     override fun onStart() {
@@ -46,6 +55,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Read once: a launch that follows a killed process is still a launch to him.
+        val coldStart = freshProcess
+        freshProcess = false
         // A tap on the widget opens the app on that entry's day.
         var widgetDay by mutableStateOf(intent?.getLongExtra(EXTRA_WIDGET_DAY, -1L)?.takeIf { it > 0L })
         com.example.data.AppContainer.initialize(applicationContext)
@@ -74,6 +86,7 @@ class MainActivity : ComponentActivity() {
 
             MyApplicationTheme(darkTheme = isDarkTheme) {
                 MainScreen(
+                    coldStart = coldStart,
                     isDarkTheme = isDarkTheme,
                     widgetDay = widgetDay,
                     onToggleTheme = {

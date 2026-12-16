@@ -290,7 +290,10 @@ internal data class ResizeState(
     val fromMinutes: Int,
     val fromDuration: Int,
     val edge: ResizeEdge,
-    val dy: Float = 0f
+    val dy: Float = 0f,
+    /** The edge as it now reads, worked out once from the finger and snapped once. */
+    val minutes: Int = fromMinutes,
+    val durationMinutes: Int = fromDuration
 )
 
 /** A block held by a long press, and how far the finger has taken it. */
@@ -299,7 +302,14 @@ internal data class DragState(
     val fromMinutes: Int,
     val fromDayIndex: Int,
     val dy: Float = 0f,
-    val dx: Float = 0f
+    val dx: Float = 0f,
+    /**
+     * Where it would land, worked out once from the finger and snapped once, when the finger
+     * last moved. The block is drawn from this and the time he reads is this, so the two can
+     * never disagree.
+     */
+    val minutes: Int = fromMinutes,
+    val dayIndex: Int = fromDayIndex
 )
 
 /**
@@ -320,8 +330,8 @@ internal class TimeGridDrag(
     var state by mutableStateOf<DragState?>(null)
         private set
 
-    /** The lifted block, where it would land right now. */
-    val preview: DragPreview? get() = state?.let { resolve(it) }
+    /** The lifted block, where it would land right now: the one value everything reads. */
+    val preview: DragPreview? get() = state?.let { previewOf(it) }
 
     fun lift(task: Task, fromMinutes: Int, fromDayIndex: Int) {
         state = DragState(task = task, fromMinutes = fromMinutes, fromDayIndex = fromDayIndex)
@@ -329,16 +339,17 @@ internal class TimeGridDrag(
 
     fun moveBy(deltaX: Float, deltaY: Float) {
         val current = state ?: return
-        state = current.copy(dy = current.dy + deltaY, dx = current.dx + deltaX)
+        state = resolve(current.copy(dy = current.dy + deltaY, dx = current.dx + deltaX))
     }
 
     /** The grid scrolled under the finger, so the block follows the content it sits on. */
     fun scrolledBy(pixels: Float) {
         val current = state ?: return
-        state = current.copy(dy = current.dy + pixels)
+        state = resolve(current.copy(dy = current.dy + pixels))
     }
 
-    fun resolve(dragged: DragState): DragPreview {
+    /** Works the landing place out once, from the finger, and snaps it once. */
+    private fun resolve(dragged: DragState): DragState {
         val hourPx = with(density) { hourHeight.toPx() }
         val columnPx = with(density) { columnWidth.toPx() }
         val minutes = TimeGrid.snapMinutes(
@@ -348,18 +359,26 @@ internal class TimeGridDrag(
         // In Arabic the first column is the right one, so a finger moving right goes back a day.
         val index = (dragged.fromDayIndex + if (rtl) -dayShift else dayShift)
             .coerceIn(0, dayStarts.lastIndex)
-        val task = dragged.task.copy(
-            dueDate = dayStarts[index],
-            dueTime = TimeGrid.formatHourMinute(minutes)
-        )
-        return DragPreview(task = task, dayIndex = index, day = dayStarts[index], minutes = minutes)
+        return dragged.copy(minutes = minutes, dayIndex = index)
     }
+
+    private fun previewOf(dragged: DragState): DragPreview = DragPreview(
+        task = dragged.task.copy(
+            dueDate = dayStarts[dragged.dayIndex],
+            dueTime = TimeGrid.formatHourMinute(dragged.minutes)
+        ),
+        dayIndex = dragged.dayIndex,
+        day = dayStarts[dragged.dayIndex],
+        minutes = dragged.minutes
+    )
 
     /** Lets go. Returns where it landed, or null when it was dropped where it started. */
     fun release(): DragPreview? {
         val dragged = state ?: return null
         state = null
-        val landed = resolve(dragged)
+        // The place he last saw, not a fresh reading of the finger: the drop cannot land
+        // somewhere the badge never said.
+        val landed = previewOf(dragged)
         return landed.takeIf {
             it.minutes != dragged.fromMinutes || it.dayIndex != dragged.fromDayIndex
         }
@@ -374,7 +393,7 @@ internal class TimeGridDrag(
         private set
 
     /** The entry as it would read while its edge is being pulled. */
-    val resizePreview: DragPreview? get() = resize?.let { resolveResize(it) }
+    val resizePreview: DragPreview? get() = resize?.let { resizePreviewOf(it) }
 
     fun beginResize(task: Task, fromMinutes: Int, fromDuration: Int, edge: ResizeEdge) {
         resize = ResizeState(
@@ -387,7 +406,7 @@ internal class TimeGridDrag(
 
     fun resizeBy(deltaY: Float) {
         val current = resize ?: return
-        resize = current.copy(dy = current.dy + deltaY)
+        resize = resolveResizeState(current.copy(dy = current.dy + deltaY))
     }
 
     fun cancelResize() {
@@ -398,13 +417,15 @@ internal class TimeGridDrag(
     fun finishResize(): DragPreview? {
         val held = resize ?: return null
         resize = null
-        val landed = resolveResize(held)
+        // The length he last saw, for the same reason the drop uses the place he last saw.
+        val landed = resizePreviewOf(held)
         val changed = landed.minutes != held.fromMinutes ||
             landed.task.durationMinutes != held.fromDuration
         return landed.takeIf { changed }
     }
 
-    private fun resolveResize(held: ResizeState): DragPreview {
+    /** Works the pulled edge out once, from the finger, and snaps it once. */
+    private fun resolveResizeState(held: ResizeState): ResizeState {
         val hourPx = with(density) { hourHeight.toPx() }
         val deltaMinutes = (held.dy / hourPx * 60f).toInt()
         var start = held.fromMinutes
@@ -424,11 +445,20 @@ internal class TimeGridDrag(
                 duration = end - start
             }
         }
+        return held.copy(minutes = start, durationMinutes = duration)
+    }
+
+    private fun resizePreviewOf(held: ResizeState): DragPreview {
         val task = held.task.copy(
-            durationMinutes = duration,
-            dueTime = TimeGrid.formatHourMinute(start)
+            durationMinutes = held.durationMinutes,
+            dueTime = TimeGrid.formatHourMinute(held.minutes)
         )
-        return DragPreview(task = task, dayIndex = 0, day = held.task.dueDate, minutes = start)
+        return DragPreview(
+            task = task,
+            dayIndex = 0,
+            day = held.task.dueDate,
+            minutes = held.minutes
+        )
     }
 
     /**
@@ -688,10 +718,15 @@ internal fun TimeBlock(
     val resizeEndNow = rememberUpdatedState(onResizeEnd)
     val resizeCancelNow = rememberUpdatedState(onResizeCancel)
     val haptics = LocalHapticFeedback.current
+    // The block's own place on the screen. It moves while it is being carried, so a finger's
+    // position read inside the block is measured against something that is itself moving; the
+    // two are added together to get a place on the screen that does not.
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { rootOrigin = it.positionInRoot() }
             .then(
                 if (occasion) {
                     Modifier
@@ -728,14 +763,19 @@ internal fun TimeBlock(
                         // Followed by hand rather than with drag(): the offset is measured from
                         // the last position seen, so a frame that arrives late still counts the
                         // whole distance the finger travelled instead of losing a step.
-                        var last = longPress.position
+                        //
+                        // The positions are read against the screen, not against the block: the
+                        // block is laid out where it would land, so it moves under the finger and
+                        // a position measured inside it would swing back and forth every frame.
+                        var last = rootOrigin + longPress.position
                         var ended = false
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val delta = change.position - last
+                            val here = rootOrigin + change.position
+                            val delta = here - last
                             if (delta.x != 0f || delta.y != 0f) {
-                                last = change.position
+                                last = here
                                 dragNow.value(delta.x, delta.y)
                             }
                             // Checked before the change is consumed: consuming it first would
@@ -911,6 +951,46 @@ private fun ResizeHandle(
  * the entry up to drag it to another hour or another day, and the grid opens near the current
  * hour instead of at midnight.
  */
+/**
+ * The block he is carrying, drawn over the grid at his finger with the time it would take
+ * written under it.
+ *
+ * It is a layer of its own: the entry in the grid stays where it is and nothing in the list is
+ * rewritten while he moves, so the only thing that changes frame by frame is this overlay. Its
+ * height is the entry's length and its place follows the finger in pixels, unsnapped; the time
+ * under it is the one snapped value the drop will use.
+ */
+@Composable
+internal fun CarriedBlock(
+    task: Task,
+    minutes: Int,
+    isArabic: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val color = CategoryColors.colorFor(task.category)
+    Column(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(TimeGrid.heightFor(task.durationMinutes))
+                .padding(horizontal = 2.dp, vertical = 1.dp)
+                .background(color.copy(alpha = 0.92f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = task.title,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        DragTargetChip(text = TimeGrid.formatHourMinute(minutes))
+    }
+}
+
 /** A chip picked up out of the week's strip, and where the finger is holding it. */
 internal data class ChipLift(
     val task: Task,
@@ -997,14 +1077,11 @@ internal fun WeekTimeGrid(
         val resizing = drag.resizePreview
         val preview = drag.preview ?: resizing
 
-        // The lifted entry is laid out where it would land, so the others move out of its way.
-        val perDay = remember(tasksByDay, dayStarts, preview?.task) {
+        // Placed from the entries themselves and never from the drag: the carried block is a
+        // layer of its own, so no column is rewritten while he moves.
+        val perDay = remember(tasksByDay, dayStarts) {
             dayStarts.map { start ->
-                val base = tasksByDay[start].orEmpty().filter { it.id != preview?.task?.id }
-                val arriving = preview?.task?.takeIf {
-                    DateTimeUtils.getStartOfDay(it.dueDate) == start
-                }
-                val all = if (arriving != null) base + arriving else base
+                val all = tasksByDay[start].orEmpty()
                 all to TimelineLayout.place(all)
             }
         }
@@ -1141,6 +1218,32 @@ internal fun WeekTimeGrid(
                                 )
                             }
                         }
+
+                        // The block he is carrying, over the grid at his finger. It moves in
+                        // pixels and the entry it came from stays where it was.
+                        drag.state?.let { held ->
+                            val column = held.dayIndex
+                            val colWidth = columnWidth
+                            val left = if (rtl) colWidth * (days.size - 1 - column) else colWidth * column
+                            CarriedBlock(
+                                task = held.task,
+                                minutes = held.minutes,
+                                isArabic = isArabic,
+                                modifier = Modifier
+                                    .offset {
+                                        androidx.compose.ui.unit.IntOffset(
+                                            with(density) { left.toPx() }.toInt(),
+                                            (
+                                                with(density) {
+                                                    TimeGrid.topFor(held.fromMinutes).toPx()
+                                                } + held.dy
+                                                ).toInt()
+                                        )
+                                    }
+                                    .width(colWidth)
+                                    .testTag("calendar_carried_block")
+                            )
+                        }
                         }
                     }
                 }
@@ -1193,20 +1296,11 @@ internal fun WeekTimeGrid(
             }
         }
 
-        // Where it would land, and how long it would be, while it is still in the air.
-        preview?.let { landed ->
+        // A pulled edge has nothing to sit beside, so its length is named along the bottom.
+        resizing?.let { landed ->
             DragTargetChip(
-                text = if (resizing != null) {
-                    TimeGrid.formatHourMinute(landed.minutes) + " · " +
-                        durationLabel(landed.task.durationMinutes, isArabic)
-                } else {
-                    dragTargetText(
-                        preview = landed,
-                        dayChanged = landed.dayIndex != drag.state?.fromDayIndex,
-                        isArabic = isArabic
-                    )
-                },
-                // Along the bottom, clear of the day names it would otherwise cover.
+                text = TimeGrid.formatHourMinute(landed.minutes) + " · " +
+                    durationLabel(landed.task.durationMinutes, isArabic),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
             )
         }

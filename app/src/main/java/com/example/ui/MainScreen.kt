@@ -50,14 +50,17 @@ fun MainScreen(
     onToggleTheme: () -> Unit,
     /** The day a tap on the home-screen widget asked for, if any. */
     widgetDay: Long? = null,
+    /** True on a fresh launch: the app opens on the calendar, on the month. */
+    coldStart: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     // The language choice is stored on the device, so it survives restarts.
     val context = LocalContext.current
     val settings = remember { AppSettings(context) }
     var isArabic by remember { mutableStateOf(settings.isArabic) }
-    // The widget opens straight on the calendar, on the day it is showing.
-    var currentTab by remember { mutableStateOf(if (widgetDay != null) AppTab.CALENDAR else AppTab.HABITS) }
+    // The calendar is what he opens the app for, so a fresh launch lands there. The widget also
+    // opens the calendar, on the day it is showing.
+    var currentTab by remember { mutableStateOf(AppTab.CALENDAR) }
     var showLogin by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
 
@@ -125,7 +128,10 @@ fun MainScreen(
                         AppTab.CALENDAR -> CalendarScreen(
                             viewModel = tasksViewModel,
                             isArabic = isArabic,
-                            initialDay = widgetDay
+                            initialDay = widgetDay,
+                            // A fresh launch opens on the month; the widget opens the day it
+                            // is showing, which is the point of tapping it.
+                            startOnMonth = coldStart && widgetDay == null
                         )
                         AppTab.DATA -> PersonalDataScreen(viewModel = personalDataViewModel, isArabic = isArabic)
                         AppTab.SURVEYS -> SurveysScreen(viewModel = surveysViewModel, isArabic = isArabic)

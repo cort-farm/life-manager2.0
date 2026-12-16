@@ -85,7 +85,8 @@ class CalendarScreenTest {
         fontScale: Float = 1f,
         scalable: Boolean = false,
         nowMinutes: Int? = null,
-        showCompleted: Boolean? = null
+        showCompleted: Boolean? = null,
+        startOnMonth: Boolean = false
     ): FakeRepo {
         val today = dayOffset(0)
         val repo = FakeRepo(
@@ -149,7 +150,8 @@ class CalendarScreenTest {
                             viewModel = TasksViewModel(repo),
                             isArabic = true,
                             nowMinutesOverride = nowMinutes,
-                            showCompletedOverride = showCompleted
+                            showCompletedOverride = showCompleted,
+                            startOnMonth = startOnMonth
                         )
                     }
                 }
@@ -1272,5 +1274,157 @@ class CalendarScreenTest {
     private fun minutesOf(time: String): Int {
         val parts = time.split(":")
         return parts[0].toInt() * 60 + parts[1].toInt()
+    }
+
+    /**
+     * The day-view drag read frame by frame: the time it announces must never go backwards while
+     * the finger only goes one way, the block it carries must move down in pixels without a
+     * backwards frame, and the drop must land on the time he was last reading.
+     *
+     * On the build he filmed, the badge flipped between two values on adjacent frames and the
+     * drop landed somewhere the badge had never said.
+     */
+    @Test
+    fun theDayDragNeverGoesBackwardsAndLandsOnTheTimeItSays() {
+        val repo = show()
+        // A block in the middle of the day, so the grid is not scrolling to reach it.
+        val block = compose.onNodeWithTag("calendar_block_q60")
+        block.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(800)
+        compose.waitForIdle()
+        assertNotNull("the block was never lifted", announcedTime())
+
+        val seen = mutableListOf<String>()
+        val tops = mutableListOf<Float>()
+        val stillTops = mutableListOf<Float>()
+        // Forty frames of a finger going one way, reading the time and the carried block's place
+        // after every one of them.
+        repeat(40) {
+            block.performTouchInput {
+                moveBy(Offset(0f, 3.dp.toPx()))
+                advanceEventTime(16)
+            }
+            compose.mainClock.advanceTimeBy(16)
+            compose.waitForIdle()
+            announcedTime()?.let { seen.add(it) }
+            runCatching {
+                compose.onNodeWithTag("calendar_carried_block")
+                    .fetchSemanticsNode().boundsInRoot.top
+            }.getOrNull()?.let { tops.add(it) }
+            runCatching {
+                compose.onNodeWithTag("calendar_block_q60")
+                    .fetchSemanticsNode().boundsInRoot.top
+            }.getOrNull()?.let { stillTops.add(it) }
+        }
+        assertTrue("the time was never announced", seen.size >= 35)
+
+        // The time he reads never goes backwards while his finger only goes down.
+        val minutes = seen.map { minutesOf(it) }
+        minutes.zipWithNext { before, after ->
+            assertTrue(
+                "the announced time went from " + before + " back to " + after +
+                    " while the finger only went down: " + seen,
+                after >= before
+            )
+        }
+        assertTrue("the time never moved", minutes.last() > minutes.first())
+
+        // And the block he is carrying moves down in pixels, without a single backwards frame.
+        assertEquals("the carried block is not a layer of its own", 40, tops.size)
+        tops.zipWithNext { before, after ->
+            assertTrue(
+                "the carried block jumped back up while the finger only went down: " +
+                    before + " then " + after,
+                after >= before - 0.5f
+            )
+        }
+        assertTrue("the carried block never moved", tops.last() > tops.first())
+
+        // The entry in the grid itself is not moved while it is carried: nothing in the list is
+        // rewritten per frame. This is what used to happen, and what made it tremble.
+        assertEquals("the entry left its place while it was carried", 40, stillTops.size)
+        val restingTop = stillTops.first()
+        stillTops.forEach {
+            assertEquals("the entry in the grid moved while it was being carried", restingTop, it, 0.5f)
+        }
+
+        val lastShown = seen.last()
+        screenshot("50-day-drag-mid")
+
+        block.performTouchInput { up() }
+        compose.waitUntil(4_000) {
+            repo.store.value.first { it.id == "q60" }.dueTime != "16:00"
+        }
+        assertEquals(
+            "it landed on a time it never showed",
+            lastShown,
+            repo.store.value.first { it.id == "q60" }.dueTime
+        )
+        screenshot("51-day-drag-dropped")
+    }
+
+    /** The same two promises for the week chip, whose badge now travels with the chip. */
+    @Test
+    fun theWeekChipDragNeverGoesBackwardsAndLandsOnTheTimeItSays() {
+        val repo = show(
+            extra = listOf(
+                Task(
+                    id = "chip", title = "اتصال بالبنك", dueDate = dayOffset(0),
+                    category = "مالية",
+                    recurrenceType = com.example.model.RecurrenceType.DAILY,
+                    seriesId = "chip", occurrenceIndex = 1
+                )
+            )
+        )
+        compose.onNodeWithTag("calendar_mode_week").performClick()
+        compose.waitForIdle()
+        val chip = compose.onNodeWithTag("calendar_week_untimed_chip")
+        chip.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(800)
+        compose.waitForIdle()
+
+        val seen = mutableListOf<String>()
+        repeat(12) {
+            chip.performTouchInput {
+                moveBy(Offset(0f, 8.dp.toPx()))
+                advanceEventTime(16)
+            }
+            compose.mainClock.advanceTimeBy(16)
+            compose.waitForIdle()
+            announcedTime()?.let { seen.add(it) }
+        }
+        assertTrue("the time was never announced", seen.size >= 9)
+        val minutes = seen.map { minutesOf(it) }
+        minutes.zipWithNext { before, after ->
+            assertTrue("the announced time went backwards: $seen", after >= before)
+        }
+        val lastShown = seen.last()
+        chip.performTouchInput { up() }
+        compose.waitUntil(4_000) {
+            repo.store.value.first { it.id == "chip" }.dueTime != null
+        }
+        assertEquals(
+            "it landed on a time it never showed",
+            lastShown,
+            repo.store.value.first { it.id == "chip" }.dueTime
+        )
+    }
+
+    /** A fresh launch of the app lands on the calendar, with the month showing. */
+    @Test
+    fun aFreshLaunchOpensOnTheMonth() {
+        show(startOnMonth = true)
+        compose.onNodeWithTag("calendar_month_grid").assertExists()
+        screenshot("52-launch-month")
+
+        // And the day view is still one tap away, as it was.
+        compose.onNodeWithTag("calendar_mode_day").performClick()
+        compose.waitForIdle()
+        assertEquals(
+            "the month is still on screen after choosing the day",
+            0,
+            compose.onAllNodesWithTag("calendar_month_grid").fetchSemanticsNodes().size
+        )
+        compose.onNodeWithTag("calendar_day_screen").assertExists()
     }
 }
